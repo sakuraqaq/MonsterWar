@@ -106,6 +106,11 @@ export class Game {
         if(a==='practice'){this.practice(this.target);return}
         if(a==='slomo'){this.slowMotion=!this.slowMotion;return}
         if(a==='opponent+'||a==='opponent-'){this.practice(this.target+(a==='opponent+'?1:-1));return}
+        if(a==='difficulty'&&this.screen==='home'){
+            s.veteran=!s.veteran;
+            this.toast(s.veteran?'强敌模式  ·  恢复量降低 35%，通关金币增加 35%':'标准模式  ·  敌人强度随关卡提升');
+            this.persist();return;
+        }
         if(a==='book'){this.go('book');return}
         if(a.startsWith('tab')){this.chapter=Number(a.slice(3));return}
         if(a==='resetSkills'){
@@ -240,6 +245,7 @@ export class Game {
                 this.act('auto');
         }
         else if (this.screen === 'home') {
+            if(code==='KeyV')this.act('difficulty');
             if(code==='KeyH')this.act('book');
             if(code==='KeyG')this.act('practice');
             if(code==='KeyM')this.act('journey');

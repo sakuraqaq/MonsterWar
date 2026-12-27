@@ -28,6 +28,8 @@ type Foe = {
     deck: number;
     mode: string;
     boss: boolean;
+    elite: boolean;
+    reserve: boolean;
     face: number;
     cd: number;
     stun: number;
@@ -67,6 +69,13 @@ type Event = {
     time: number;
     run: () => void;
 };
+// Standard mode uses only the stage and species, so upgrades always retain their value.
+export function enemyLife(stage:number,id:number,elite=false){
+    const chapter=regionId(stage);
+    if(id>=66)return [7200,11500,17800,21500][chapter];
+    const base=(102+chapter*62+stage*7)*(1+(id%5)*.09);
+    return Math.round(base*(1.65+stage*.05)*(elite?1.68:1));
+}
 export class Battle {
     map: ReturnType<typeof course>;
     cfg: ClassDef;
@@ -122,9 +131,35 @@ export class Battle {
     room=0; reflect=0; snare=0; landing=0;
     combo=0; chainTime=0; dodgeReward=0; castUntil=0;
     pending=-1; bufferedUntil=0;
+    get veteran(){return !this.training&&this.save.veteran}
     get training(){return this.practice!==0}
     rank(i:number){return this.training?3:this.save.skills[this.save.hero][i]}
-    get ready(){return this.map.seals.every(s=>s.clear)}
+    get ready(){return this.map.seals.every(s=>s.clear)&&!this.warden}
+    get warden(){
+        if(this.map.seals.length||this.map.arena)return;
+        return this.mobs.find(m=>m.elite&&m.hp>0);
+    }
+    get forwardLimit(){
+        if(this.training)return Infinity;
+        if(this.barrier&&!this.barrier.clear)return this.barrier.end-36;
+        const guard=this.warden;
+        if(!guard)return Infinity;
+        const d=this.map.decks[guard.deck];
+        return d.x+d.w-36;
+    }
+    ambush=0;
+    private surge=0;
+    private terrainAt=3.5;
+    private lastSentry=-1;
+    private safeDeck=0;
+    private safeX=165;
+    get dangerZone(){
+        if(this.map.arena||(!this.stage&&!this.veteran))return;
+        const room=this.barrier;
+        if(room&&!room.clear && (this.veteran||this.stage%7===3||this.stage%7===5||this.stage%7===2&&this.room>0))
+            return this.map.decks[room.room];
+        if(!room&&this.warden)return this.map.decks[this.warden.deck];
+    }
     get barrier(){return this.map.seals[this.room]}
     attack = 0;
     bowLock = 0;
@@ -169,16 +204,23 @@ export class Battle {
         for (const sp of this.map.spawns) {
             const { id, at, deck } = sp, boss = id >= 66;
             const mode = modeFor(id);
-            const max = practice?999999:boss ? [5550, 8460, 12800, 14800][this.region] : Math.round((102 + this.region * 62 + stage * 7) * (1 + (id % 5) * .09));
-            const height = boss ? [255, 251, 285, 260][this.region] : id === 12 ? 76 : 95 + (id % 4) * 11;
-            const f: Foe = { id, boss, mode, x: at, y: this.map.decks[deck].y, hp: max, max, height, deck, face: at<this.x?1:-1, cd: boss ? 1.4 : .65 + (id % 5) * .12, stun: 0, flash: 0, wind: 0, aim: 0, move: 0, pattern: 0, age: id, anim: 0, death: 0, burn: 0,mark:0,launch:0,gait:0,pace:0 };
-            if(!practice&&this.map.seals.length&&this.map.seals[this.map.seals.length-1].room===deck&&at>this.map.length-240){
-                f.max=f.hp=Math.round(max*1.65);f.height*=1.16
-            }
+            const elite=!!sp.elite;
+            const base=enemyLife(stage,id,elite);
+            // Veteran enemies have a minimum strength for returning high-level parties.
+            const baseline=Math.round(35*(1+.09*(this.st.lv-1)+.085*this.st.rank));
+            const max=practice?999999:!this.veteran?base:
+                Math.max(Math.round(base*(boss?1.23:1.36)),baseline*(boss?170:elite?19:10));
+            const height=boss?[255,251,285,260][this.region]:(id===12?76:95+(id%4)*11)*(elite?1.19:1);
+            const f:Foe={id,boss,elite,reserve:!!sp.reserve,mode,x:at,y:this.map.decks[deck].y,
+                hp:max,max,height,deck,face:at<this.x?1:-1,cd:boss?1.4:.61+(id%5)*.115,
+                stun:0,flash:0,wind:0,aim:0,move:0,pattern:0,age:id,anim:0,death:0,burn:0,
+                mark:0,launch:0,gait:0,pace:0};
             this.mobs.push(f);
             if (boss)
                 this.boss = f;
         }
+        if(!practice&&!this.boss)
+            this.announce(['击败守卫  ·  跃过断桥','击败两名金标精英','小心伏兵  ·  留意身后','清场并触碰高台符印','连跳越险  ·  击败两名精英','围猎精英  ·  躲开地面预警'][stage%7]);
         if (this.boss&&!practice)
             this.announce(['跳起避开蛛网，注意幼体', '晶刺会沿地面蔓延', '保持移动，避开追踪火柱', '当心连续两次跃击'][this.region]);
     }
@@ -207,13 +249,13 @@ export class Battle {
         this.effect('text', x, y, size, color, .68, Math.random() * 44 - 22, -88, s);
     }
     heal(n: number) {
-        n = Math.min(Math.round(n), this.st.hp - this.hp);
+        n = Math.min(Math.round(n*(this.veteran?.65:1)), this.st.hp - this.hp);
         if (n <= 0)
             return;
         this.hp += n;
         this.text(this.x, this.y - 142*this.stature, '+' + n, '#91ffab');
     }
-    hurtHero(n: number, force = false) {
+    hurtHero(n: number, force = false, groundStrike=false) {
         if(!force && this.dash>0 && this.dodgeReward<=0) {
             this.dodgeReward=.75;this.attack=0;this.cool[5]=.45;
             this.text(this.x,this.y-167*this.stature,'精准闪避  ·  反击','#76ffe0',20);
@@ -221,7 +263,9 @@ export class Battle {
         }
         if ((this.inv > 0 && !force) || this.finished)
             return;
-        const absorb = force ? 0 : Math.min(this.guard, n);
+        if(this.veteran&&!force)n=Math.max(Math.round(n*1.48),Math.round(this.st.hp*(this.boss?.145:.11)));
+        // Marked ground attacks crack shields. An actual dodge still avoids the entire hit.
+        const absorb=force?0:Math.min(this.guard,groundStrike&&!this.training?Math.floor(n*.55):n);
         this.guard -= absorb;
         n -= absorb;
         this.hp = Math.max(this.training?1:0, this.hp - n);
@@ -246,7 +290,13 @@ export class Battle {
         const crit = Math.random() < .13, n = Math.round(this.st.atk * mult * (crit ? 1.65 : 1));
         m.hp = Math.max(this.training?1:0, m.hp - n);
         m.flash = .115;
-        m.stun = Math.max(m.stun, m.boss ? 0 : stun);
+        m.stun = Math.max(m.stun, m.boss ? 0 : m.elite ? (m.wind>0?0:stun*.42) : stun);
+        if(m.elite&&m.hp>0&&m.hp<=m.max*.55&&m.hp+n>m.max*.55){
+            const d=this.map.decks[m.deck],target=clamp(this.x,d.x+64,d.x+d.w-64);
+            this.sfx('warning');
+            this.text(m.x,m.y-m.height-50,'精英反击','#ffbd72',21);
+            this.withSource(m.id+100,()=>this.danger(target,142,.88,'slam',this.power(m)+14,d.y));
+        }
         if (fire)
             m.burn = 2;
         if (m.boss && m.hp < m.max * .48 && m.hp + n >= m.max * .48 && m.hp > 0) {
@@ -280,7 +330,11 @@ export class Battle {
         if (m.hp === 0) {
             m.death = .48;
             this.kills++;
-            this.coins += m.boss ? 80 : 6;
+            this.coins += m.boss?80:m.elite?16:6;
+            if(m.elite&&!this.barrier){
+                this.announce(this.warden?'封锁解除  ·  前往下一道关隘':'精英已击败  ·  进入光门');
+                this.sfx('checkpoint');
+            }
             this.xp += m.boss ? 135 : 16;
             this.effect('burst', m.x, m.y - m.height / 2, m.boss ? 200 : 75, '#ffe9af', .46);
             this.sparks(m.x, m.y - 55, '#ffd172', 20);
@@ -299,6 +353,7 @@ export class Battle {
         this.resultDelay = .8;
         if (ok) {
             this.coins += 35 + this.stars * 12;
+            if(this.veteran)this.coins=Math.round(this.coins*1.35);
             this.xp += 38 + this.stars * 6;
         }
     }
@@ -508,7 +563,7 @@ export class Battle {
             this.effect('rush',x,y,160,c,.35,dir);
             const to=this.x+dist*dir;
             this.x=deck?clamp(to,deck.x+24,deck.x+deck.w-24):clamp(to,38,this.map.length-38);
-            if(!this.training&&this.barrier&&!this.barrier.clear)this.x=Math.min(this.x,this.barrier.end-35);
+            this.x=Math.min(this.x,this.forwardLimit);
             this.inv=Math.max(this.inv,.48);
             this.vx=0;
         };
@@ -675,6 +730,7 @@ export class Battle {
         this.vx += (dir * speed - this.vx) * (1 - Math.exp(-dt * (dir ? 18 : 24)));
         const startX=this.x;
         this.x = clamp(this.x + (this.dash > 0 ? this.face * 1040 : this.vx) * dt, 38, this.map.length - 38);
+        this.x=Math.min(this.x,this.forwardLimit);
         if (this.dash > 0 && Math.floor(this.time * 120) % 3 === 0)
             this.effect('trail', this.x, this.y, 135, this.cfg.tint, .14, this.face);
         const old = this.y;
@@ -683,7 +739,7 @@ export class Battle {
         this.y += this.vy * dt;
         // Landing on an enemy restores the aerial jump. Bosses cannot be bounced on.
         if (!this.map.arena && this.vy > 130) {
-            const foe = this.mobs.find(m => m.hp > 0 && Math.abs(this.x - m.x) < 42 && old <= m.y - m.height * .78 + 2 && this.y >= m.y - m.height * .78);
+            const foe = this.mobs.find(m => this.active(m) && m.hp > 0 && Math.abs(this.x - m.x) < 42 && old <= m.y - m.height * .78 + 2 && this.y >= m.y - m.height * .78);
             if (foe) {
                 this.y = foe.y - foe.height * .78;
                 this.vy = -558;
@@ -709,6 +765,12 @@ export class Battle {
                     this.vy = 0;
                 }
             }
+        if(landed>=0&&this.map.decks[landed].type==='spring'){
+            this.effect('puff',this.x,this.y,92,'#8bfff1',.38);
+            this.sfx('airJump');
+            this.vy=-1100;this.jumps=1;this.coyote=0;this.buffer=0;this.dash=0;
+            landed=-1;
+        }
         if (landed >= 0) {
             if (this.ground < 0) {
                 this.effect('puff', this.x, this.y, 37, '#ffe4bc', .19);
@@ -719,6 +781,11 @@ export class Battle {
                 this.stepAt=this.time+.14;
             }
             this.jumps = 0;
+            // Only save a firm landing, never a moving stone or an aerial crossing.
+            const d=this.map.decks[landed];
+            if(d.type==='floor'&&d.w>=900&&d.x+85>this.safeX){
+                this.safeDeck=landed;this.safeX=d.x+85;
+            }
         }
         this.ground = landed;
         this.run += (Math.abs(this.vx) / 346 - this.run) * (1 - Math.exp(-dt * 14));
@@ -733,21 +800,21 @@ export class Battle {
         if (this.y > 850) {
             this.falls++;
             this.hurtHero(Math.round(this.st.hp * .105), true);
-            this.x = this.lit ? this.map.checkpoint : 165;
-            this.y = this.lit ? this.map.checkY : this.map.decks[0].y;
-            this.vx = this.vy = this.dash = 0;
-            this.inv = 2;
+            this.x=this.safeX;
+            this.ground=this.safeDeck;
+            this.y=this.map.decks[this.safeDeck].y;
+            this.vx = this.vy = this.dash = this.buffer = 0;
+            this.inv = 1.65;
             this.jumps = 0;
-            this.ground = this.map.decks.findIndex(d => this.x >= d.x && this.x <= d.x + d.w);
             this.cam = clamp(this.x - 365, 0, this.map.length - W);
-            this.announce(this.lit ? '已返回检查点' : '已返回起点');
+            this.announce(this.safeDeck?'已返回安全平台':'已返回起点');
         }
-        this.camY += (clamp(254 - this.y, 0, 438) - this.camY) * (1 - Math.exp(-dt * 8));
+        this.camY += (clamp((this.map.arena?254:302) - this.y, 0, 438) - this.camY) * (1 - Math.exp(-dt * 8));
         this.cam += (clamp(this.x - 388, 0, this.map.length - W) - this.cam) * (1 - Math.exp(-dt * 7.5));
     }
     danger(x: number, r: number, dur: number, kind: string, damage: number,y=498) { this.hazards.push({ channel:this.channel,y,x, r, dur, left: dur, kind, damage }); }
     active(f:Foe) {
-        return this.training || !this.map.seals.length || this.map.seals[this.room]?.room===f.deck;
+        return !f.reserve && (!this.map.seals.length||this.barrier?.room===f.deck);
     }
     private muzzle(m:Foe){
         const joint=beastBones(m.id,{time:m.age,phase:.34,action:'skill1'}).release;
@@ -756,12 +823,16 @@ export class Battle {
         const x=m.x+m.face*Math.min(Math.max(0,-joint.x*scale),Math.abs(this.x-m.x)*.72);
         return {x,y:m.y+joint.y*scale};
     }
+    private power(m:Foe){
+        const basic=14+this.region*5+(m.id%4)*2;
+        return this.training?basic:Math.round(basic*(1.25+this.stage*.018)*(m.elite?1.32:1));
+    }
     private castEnemy(m:Foe) {
         const [,kind,n,size,delay]=moveOf(m.id), deck=this.map.decks[m.deck], dx=m.face;
-        const damage=14+this.region*5+(m.id%4)*2, co=colors[this.region];
+        const damage=this.power(m), co=colors[this.region];
         const limit=(x:number)=>clamp(x,deck.x+32,deck.x+deck.w-32);
         const area=(x:number,r:number,wait:number,k:string)=>this.danger(limit(x),r,wait,k,damage,deck.y);
-        m.cd=1.39+n*delay*.85+(m.mode==='shoot'?.48:0);
+        m.cd=(m.elite?.86:1.28)+n*delay*.85+(m.mode==='shoot'?.42:0);
         m.anim=.36;m.pattern++;
         this.sfx(m.mode==='shoot'||m.mode==='fly'?'venom':m.mode==='bite'?'bite':'rush');
         const origin=m.x,aim=m.aim;
@@ -797,25 +868,68 @@ export class Battle {
         });
     }
     private doors(){
-        const seal=this.map.seals[this.room];
-        if(this.training||!seal)return;
-        if(!seal.clear&&this.mobs.some(f=>f.deck===seal.room&&f.hp>0)){
-            // Block only forward progress, so earlier platforms remain accessible.
-            this.x=Math.min(this.x,seal.end-35);
-            return;
+        if(this.map.arena)return;
+        const seal=this.barrier,guard=this.warden;
+        if(guard&&this.lastSentry!==guard.deck&&this.x>=this.map.decks[guard.deck].x){
+            this.lastSentry=guard.deck;this.terrainAt=this.time+1.95;
+            this.announce('精英拦路  ·  '+enemyName(guard.id));
         }
+        if(!seal)return;
         if(!seal.clear){
+            if(this.mobs.some(f=>this.active(f)&&f.hp>0))return;
+            const backup=this.mobs.filter(f=>f.deck===seal.room&&f.reserve);
+            if(backup.length){
+                if(!this.ambush){
+                    this.ambush=this.time+1.16;this.sfx('warning');
+                    this.announce('伏兵将至  ·  留意红色印记');
+                }else if(this.time>=this.ambush){
+                    this.ambush=0;
+                    for(const f of backup){
+                        f.reserve=false;
+                        this.effect('burst',f.x,f.y-60,88,'#ff9462',.48);
+                    }
+                }
+                return;
+            }
+            if(seal.rune&&!seal.rune.got)return;
             seal.clear=true;this.sfx('checkpoint');
             this.effect('burst',seal.end-40,this.map.decks[seal.room].y-70,114,'#6df7dd',.52);
-            this.announce(this.room+1===this.map.seals.length?'封印解除   ·   进入光门':'封印解除   ·   继续向右');
-            this.heal(this.st.hp*.09);
+            this.announce(this.room+1===this.map.seals.length?'封印解除  ·  进入光门':'封印解除  ·  跃过断桥');
+            this.heal(this.st.hp*(this.stage===0?.06:.025));
             this.shots=[];this.hazards=[];
         }
-        if(this.room+1<this.map.seals.length&&this.x>=seal.end){
-            this.room++; this.inv=Math.max(this.inv,.45);
-            const d=this.map.decks[this.map.seals[this.room].room];
-            if(this.y>d.y&&this.y<650){this.y=d.y;this.ground=this.map.seals[this.room].room}
+        const next=this.map.seals[this.room+1];
+        if(next&&this.x>=next.start&&this.y<=this.map.decks[next.room].y+6){
+            this.room++;this.inv=Math.max(this.inv,.42);
+            this.terrainAt=this.time+1.95;
         }
+    }
+    // Each cycle snapshots the target before showing the danger zone. Every
+    // eruption is visible for at least .85 s and resolves at the marked spot.
+    private terrain(){
+        const d=this.dangerZone;
+        if(!d||this.time<this.terrainAt||this.x<d.x||this.x>d.x+d.w||this.y>d.y+10)return;
+        const target=this.x;
+        const damage=[31,43,56][this.region];
+        this.terrainAt=this.time+(this.veteran?2.92:this.stage%7===5?3.65:4.65);
+        this.sfx('warning');
+        this.withSource([116,167,168][this.region],()=>{
+            const mark=(x:number,r:number,dt:number,kind:string)=>{
+                if(x>=d.x&&x<=d.x+d.w)this.danger(x,r,dt,kind,damage,d.y);
+            };
+            if(!this.region){
+                mark(target,108,.96,'root');
+                for(const dir of [-1,1])mark(target+dir*213,84,1.32,'root');
+            }else if(this.region===1){
+                const side=target<d.x+d.w/2?1:-1;
+                for(let j=-1;j<=3;j++)mark(target+side*146*j,72,1.06+j*.18,'spike');
+            }else{
+                mark(target,96,.92,'flame');
+                mark(target+245,76,1.35,'flame');
+                mark(target-245,76,1.35,'flame');
+                mark(target,98,2.04,'flame');
+            }
+        });
     }
     private enemyStepAt = -1;
     private enemyStep(m:Foe, dt:number) {
@@ -828,9 +942,30 @@ export class Battle {
     }
     bossAI(m: Foe, dt: number) {
         const dx = this.x - m.x, enraged = m.hp < m.max * .48;
+        // Give a boss its own transition pattern, separated from the regular combo.
+        if(!this.training&&this.surge<2&&m.hp<=m.max*(this.surge===0?.72:.30)&&m.cd<=.62&&m.move<=0){
+            this.surge++;
+            const phase=this.surge,region=this.region,aim=this.x,damage=42+region*12;
+            this.sfx('warning');m.cd=phase===2?3.25:2.72;
+            this.announce(['蛛网围猎  ·  穿过空隙','晶潮合拢  ·  二段跳','熔火追猎  ·  持续移动','巢核震荡  ·  跳过冲击波'][region]);
+            if(region===0){
+                for(let j=0;j<5;j++)this.danger(110+j*265,85,1.14+j*.14,'web',damage);
+                if(phase===2)this.danger(aim,116,2.46,'slam',damage);
+            }else if(region===1){
+                for(let j=0;j<4;j++)for(const xx of [80+j*160,1200-j*160])
+                    this.danger(xx,80,.92+j*(phase===1?.27:.18),'spike',damage);
+            }else if(region===2){
+                for(let j=0;j<3+phase;j++)this.after(.37*j,()=>this.danger(this.x,102,.88,'flame',damage));
+            }else{
+                for(let j=0;j<=phase;j++)this.after(.65*j,()=>{
+                    this.danger(this.x,122,1.05,'slam',damage);
+                    this.shoot(j%2?1280:0,475,j%2?Math.PI:0,445,damage,'#ff9368','wave',25,false);
+                });
+            }
+        }
         if (m.cd <= 0) {
-            const t = m.pattern++ % 3, dmg = 34 + this.region * 11, aim = this.x;
-            m.cd = (enraged ? 1.8 : 2.45) + t * .16;
+            const t = m.pattern++ % 3, dmg = 39 + this.region * 13, aim = this.x;
+            m.cd = ((enraged ? 1.8 : 2.45) + t * .16)*(this.veteran?.87:1);
             m.anim = .36;
             this.sfx(t===0?'bossShot':t===1?'warning':'roar');
             if (t === 0) {
@@ -866,7 +1001,7 @@ export class Battle {
                         this.shoot(m.x, 464, dir > 0 ? 0 : Math.PI, 365, dmg, '#ff9368', 'wave', 23, false); });
             }
             if (enraged && m.id === 66 && this.mobs.filter(f => !f.boss && f.hp > 0).length < 2)
-                this.mobs.push({ ...m, id: 12, boss: false, height: 68, mode: 'leap', hp: 75, max: 75, cd: .55, anim: 0, move: 0, burn: 0 });
+                this.mobs.push({ ...m, id: 12, boss: false, height: 68, mode: 'leap', hp: 165, max: 165, cd: .55, anim: 0, move: 0, burn: 0 });
         }
         if (m.move > 0) {
             m.x += (m.aim - m.x) * Math.min(1, dt / m.move);
@@ -907,7 +1042,7 @@ export class Battle {
                 this.hit(m, .21);
         }
         if(m.stun>0)m.wind=0;
-        if (m.stun > 0 || (!m.boss&&Math.abs(m.x - this.x) > 790) || m.hp <= 0)
+        if(m.stun>0||(!m.boss&&Math.abs(m.x-this.x)>790&&!this.barrier)||m.hp<=0)
             return;
         if (m.boss) {
             const old=m.x;this.bossAI(m, dt);
@@ -915,7 +1050,7 @@ export class Battle {
             return;
         }
         const d = this.map.decks[m.deck], dx = this.x - m.x, dist = Math.abs(dx), fly = m.mode === 'fly', shoot = m.mode === 'shoot' || fly;
-        const strength = 14 + 4 * this.region + (m.id % 4) * 2;
+        const strength=this.power(m);
         m.y = d.y - (fly ? 100 + Math.sin(m.age * 3) * 32 : 0);
         if (m.move > 0) {
             m.x += (m.aim - m.x) * Math.min(1, dt / m.move);
@@ -943,7 +1078,7 @@ export class Battle {
             }
             else if (dist > range * .64) {
                 const before=m.x;
-                m.x = clamp(m.x + Math.sign(dx) * dt * (69 + (m.id % 5) * 13), d.x + 34, d.x + d.w - 34);
+                m.x = clamp(m.x + Math.sign(dx) * dt * (83 + (m.id % 5) * 13) * (m.elite?1.3:1), d.x + 34, d.x + d.w - 34);
                 if(m.x!==before){
                     m.gait+=Math.abs(m.x-before)/(m.height*.75);
                     m.pace=Math.min(1,m.pace+dt*32);this.enemyStep(m,dt);
@@ -989,9 +1124,9 @@ export class Battle {
         this.queue = this.queue.filter(e => e.time > this.time);
         due.forEach(e => e.run());
         this.physics(real, input);
+        if (this.finished)return;
         this.doors();
-        if (this.finished)
-            return;
+        this.terrain();
         if (input.atk || this.save.auto)
             this.normal(!!input.atk);
         this.mobs.forEach(m => this.withSource(m.id+100,()=>this.ai(m, dt)));
@@ -1035,7 +1170,7 @@ export class Battle {
                 this.sfx('boom');
                 if(Math.abs(h.x-this.x)<h.r && this.y>h.y-(['slam','pool','root'].includes(h.kind)?101:232)&&this.y<h.y+151){
                     if(this.inv<=0&&['pool','web','root'].includes(h.kind))this.snare=1.6;
-                    this.withSource(h.channel,()=>this.hurtHero(h.damage));
+                    this.withSource(h.channel,()=>this.hurtHero(h.damage,false,true));
                 }
             }
         }
@@ -1049,18 +1184,26 @@ export class Battle {
         }
         if (this.map.arena)
             return;
-        if (!this.lit && this.x >= this.map.checkpoint && this.y < 620) {
+        if (!this.lit && this.x >= this.map.checkpoint && this.y <= this.map.checkY+6) {
             this.lit = true;
-            this.heal(this.st.hp * .3);
+            if(this.safeX<this.map.checkpoint){
+                this.safeX=this.map.checkpoint;
+                this.safeDeck=this.map.checkDeck;
+            }
+            this.heal(this.st.hp * .16);
             this.announce('检查点已点亮');
             this.sfx('checkpoint');
         }
         this.map.loot.forEach(l => {
             if (l.got || Math.abs(l.x - this.x) > 44 || l.y < this.y - 146 || l.y > this.y + 14)
                 return;
+            if(l.type==='rune'&&(l.room!==this.barrier?.room||this.ground<0||Math.abs(this.y-l.y-55)>10))return;
             l.got = true;
             this.sparks(l.x, l.y, '#ffe587');
-            if (l.type === 'coin') {
+            if(l.type==='rune'){
+                this.sfx('checkpoint');this.effect('burst',l.x,l.y,98,'#8fffe3',.53);
+                if(this.mobs.some(m=>m.hp>0&&this.active(m)))this.announce('符印点亮  ·  击败剩余守卫');
+            }else if (l.type === 'coin') {
                 this.coins += 2;
                 this.sfx('coin');
             }
@@ -1070,11 +1213,11 @@ export class Battle {
                 this.sfx('star');
             }
             else {
-                this.heal(this.st.hp * .25);
+                this.heal(this.st.hp * .18);
                 this.sfx('heal');
             }
         });
-        if ((!this.map.seals.length||this.ready)&&this.x > this.map.gate - 33 && Math.abs(this.y - this.map.endY) < 139)
+        if (this.ready&&this.x > this.map.gate - 33 && Math.abs(this.y - this.map.endY) < 139)
             this.finish(true);
     }
 }

@@ -1,5 +1,5 @@
 import {field,impact,projectile,forecast,stamp,spells} from './Arcana';
-import {keysPC,cooldown,points,routeType} from './Content';
+import {keysPC,cooldown,points,routeType,routeHints,terrainNames} from './Content';
 import {moveOf,windTime} from './Tactics';
 import {PoseMixer} from './Skeleton';
 import {puppet} from './Puppet';
@@ -275,7 +275,12 @@ export class Paint {
         this.txt(regions[regionId(i)], 817, 535, 15, colors[regionId(i)], 'left', 650);
         this.txt(stageCode(i) + '   ' + titles[i], 817, 568, 24, ivory, 'left', 800, true);
         this.txt('选择关卡  ›', 1214, 554, 18, gold, 'right', 600);
-        this.button('play', ox, 611, 437, 73, '开 始 冒 险', true, 30);
+        const hotMode=this.reg('difficulty',ox,611,143,73);
+        const accent=s.veteran?'#ffb16c':'#b6f5e5';
+        this.box(ox,611,143,73,this.grad(0,611,0,73,hotMode?'#47506b':s.veteran?'#66301e':'#183c4b','#0b1526'),accent,9);
+        this.txt(s.veteran?'强敌  V':'标准  V',ox+71,636,22,accent,'center',800,true);
+        this.txt(s.veteran?'金币 +35%':'切换难度',ox+71,664,14,ivory,'center');
+        this.button('play', ox+156, 611, 281, 73, '开 始 冒 险', true, 28);
     }
     roundBtn(action: string, x: number, y: number, label: string) {
         const hot = this.reg(action, x - 25, y - 25, 50, 50);
@@ -356,7 +361,8 @@ export class Paint {
             const id=i*7+j,y=178+j*70,lock=id>s.unlocked,on=s.stage===id,hot=this.reg('level'+id,586,y,635,62);
             this.box(586,y,635,62,on?'#473724':hot?'#213858':'#101b2ce8',on?gold:hot?co:'#394459',6);
             this.txt(stageCode(id),608,y+31,20,co,'left',700);
-            this.txt(titles[id],692,y+31,22,lock?'#9eabc2':ivory,'left',700,true);
+            this.txt(titles[id],688,y+20,21,lock?'#9eabc2':ivory,'left',700,true);
+            this.txt(isArena(id)?enemyName(66+i):routeHints[j],689,y+44,14,lock?'#93a0b4':gray);
             this.txt(routeType(id),963,y+31,17,isArena(id)?gold:gray,'center');
             if(lock)this.txt('未解锁',1186,y+31,17,'#94a0b6','right');
             else for(let k=0;k<3;k++)this.star(1081+39*k,y+31,12,k<s.stars[id]);
@@ -422,6 +428,16 @@ export class Paint {
                 this.light(mx, my, 47, '#b4f9ff9a');
                 this.txt(d.type === 'slide' ? '↔' : '↕', mx, my, 32, '#cbffff', 'center', 900);
             }
+            if(d.type==='spring'){
+                const mx=x+d.w/2,k=6*Math.sin(6*t);
+                stamp(c,this.img,154,mx,y,258,61,0,.96);
+                for(const side of [-1,1])stamp(c,this.img,159,mx+side*91,y-4,36,54+k,0,.8,true);
+                for(let j=0;j<2;j++){
+                    const py=y-14-15*j+k;
+                    this.poly([mx-19,py,mx,py-11,mx+19,py,mx+19,py+6,mx,py-4,mx-19,py+6],'#aefff0','#205667');
+                }
+                this.txt('弹跳台',mx,y+26,17,'#abffea','center',800);
+            }
             if (d.type === 'fragile')
                 this.txt(d.timer > 2 ? '快跳！' : '裂石', x + d.w / 2, y + 25, 17, '#ffce85', 'center', 750);
             c.restore();
@@ -446,6 +462,15 @@ export class Paint {
                 this.coin(l.x, y, 13, .32 + .68 * Math.abs(Math.cos(t * 2.25 + l.x / 160)));
                 continue;
             }
+            if(l.type==='rune'){
+                if(l.room!==b.barrier?.room)continue;
+                this.light(l.x,y,79,'#64ffefac');
+                stamp(c,this.img,6,l.x,y,86,86,t*.56,.97);
+                stamp(c,this.img,154,l.x,l.y+55,159,34,0,.91);
+                this.diamond(l.x,y,21,'#9cffe6');this.diamond(l.x,y,17,'#102d45');
+                this.txt('印',l.x,y,19,'#c9fff8','center',800,true);
+                continue;
+            }
             this.light(l.x, y, 55, l.type === 'star' ? '#ffd042aa' : '#7fffd794');
             if (l.type === 'star') {
                 this.star(l.x, y, 25);
@@ -464,10 +489,10 @@ export class Paint {
         if (b.lit)
             this.light(cp, y - 120, 80, '#6fffbc70');
         const gx = b.map.gate, gy = b.map.endY;
-        const shut=b.map.seals.length&&!b.ready
+        const shut=!b.ready
         stamp(c,this.img,shut?99:67,gx,gy-86,166+5*Math.sin(t*3),225,0,shut?.67:.98)
         stamp(c,this.img,shut?155:154,gx,gy,169,43,0,.9)
-        this.txt(b.map.seals.length&&!b.ready?'尚未解封':'终点', gx, gy - 208, 21, gold, 'center', 750, true);
+        this.txt(shut?'尚未解封':'终点', gx, gy - 208, 21, gold, 'center', 750, true);
         this.txt('››', gx, gy - 85, 54, '#fff2b5', 'center', 800);
     }
     world(b: Battle) {
@@ -497,19 +522,29 @@ export class Paint {
         c.translate(-Math.round(b.cam) + Math.sin(t * 120) * b.shake, Math.cos(t * 157) * b.shake * .6 + Math.round(b.camY));
         if (!b.map.arena)
             this.deck(b);
-        if(b.barrier&&!b.training){
-            const room=b.barrier,door=room.end-15,y=b.map.decks[room.room].y;
-            if(!room.clear){
+        if((b.barrier||b.warden)&&!b.training){
+            const room=b.barrier,guard=b.warden;
+            const d=b.map.decks[room?room.room:guard!.deck],door=d.x+d.w-15,y=d.y;
+            if(!room?.clear){
                 this.rect(door-33,y-333,66,333,this.grad(0,y-333,0,333,'#fd534400','#d2353677'));
                 for(let k=-1;k<=1;k++)this.rect(door+k*9,y-297,1.6,297,'#ff978a94');
                 for(let j=0;j<9;j++)this.diamond(door+8*Math.sin(t*4+j),y-(j*31+t*47)%281,4,'#ffcf9b');
                 this.txt('封',door,y-164,24,'#ffd59f','center',800,true);
             }else this.txt('››',door-58,y-67,44,'#8cffe0','center',800);
         }
+        if(b.ambush)for(const m of b.mobs){
+            if(!m.reserve||m.deck!==b.barrier?.room)continue;
+            const f=1-(b.ambush-t)/1.16;
+            stamp(c,this.img,153,m.x,m.y,154,52,0,.93);
+            stamp(c,this.img,149,m.x,m.y-49,112*f,135*f,t*1.2,.72);
+            this.txt('伏兵',m.x,m.y-98,18,'#ffd3ac','center',800);
+        }
         for (const h of b.hazards) {
             c.save();c.translate(0,h.y-498);
             const x = h.x, r = h.r, p = 1 - h.left / h.dur;
             forecast(c,this.img,h.channel,x,498,r,['slam','pool','root'].includes(h.kind)?101:232,p,h.kind);
+            this.rect(x-r,493,2*r,4,'#ff6f55ac');
+            this.rect(x-r*p,493,2*r*p,4,'#fff4cb');
             this.txt('!', x, 385, 29, '#ffc58c', 'center', 900);c.restore();
         }
         for (const m of b.mobs) {
@@ -564,11 +599,17 @@ export class Paint {
             if (m.flash>0) stamp(c,this.img,159,0,-83,124,92,.3,m.flash*7,true);
             c.restore();
             if (!m.boss && m.hp > 0) {
-                const w = 70, py = y - h - 17;
+                const w=m.elite?116:70, py=y-h-17;
+                if(m.elite){
+                    this.diamond(x-w/2-5,py+4,7,gold);
+                    this.diamond(x+w/2+5,py+4,7,gold);
+                }
                 this.box(x - w / 2, py, w, 7, '#140f22', '#792d32', 2);
-                this.rect(x - w / 2 + 1, py + 1, (w - 2) * m.hp / m.max, 5, '#fc7465');
+                this.rect(x - w / 2 + 1, py + 1, (w - 2) * m.hp / m.max, 5, m.elite?'#ffbf5c':'#fc7465');
                 if (m.wind > 0)
                     this.txt('!  '+moveOf(m.id)[0], x, py - 20, 17, '#ffcf7b', 'center', 800);
+                else if(m.elite)
+                    this.txt('精英 · '+enemyName(m.id),x,py-16,16,'#ffd78a','center',800);
                 else if (Math.abs(x - b.x) < 300)
                     this.txt(enemyName(m.id), x, py - 14, 14, '#ffefe1', 'center', 600);
             }
@@ -670,6 +711,10 @@ export class Paint {
             this.rect(485, 68, 310, 6, '#091027aa');
             this.rect(485, 68, v * 310, 6, gold);
             this.diamond(485 + 310 * (b.map.checkpoint - 165) / (b.map.gate - 165), 71, 7, b.lit ? '#87ffd4' : '#ddd5c5');
+            for(const seal of b.map.seals.slice(0,-1))
+                this.diamond(485+310*(seal.end-165)/(b.map.gate-165),71,4,seal.clear?'#97ffdd':'#e99073');
+            if(!b.barrier)for(const m of b.mobs)if(m.elite)
+                this.diamond(485+310*(b.map.decks[m.deck].x+575-165)/(b.map.gate-165),71,6,m.hp?'#ff9a5d':'#86ffe6');
             this.diamond(485 + 310 * v, 71, 8, '#fff3bf');
             this.star(799, 70, 11);
         }
@@ -679,8 +724,14 @@ export class Paint {
             this.txt(enemyName(m.id), 662, 39, 25, ivory, 'center', 850, true);
             this.box(407, 62, 510, 19, '#270d18', '#eeaf80');
             this.rect(412, 66, 500 * m.hp / m.max, 11, this.grad(0, 66, 0, 11, '#ff875b', '#b52c3f'));
-            this.txt(m.hp + ' / ' + m.max, 663, 72, 14, '#fff', 'center', 700);
+            if(!b.training)for(const frac of [.3,.48,.72]){
+                const x=412+500*frac;
+                this.rect(x-1,65,2,13,'#37161e');
+                this.diamond(x,62,4,m.hp>m.max*frac?gold:'#764750');
+            }
+            this.txt(Math.ceil(m.hp) + ' / ' + m.max, 663, 72, 14, '#fff', 'center', 700);
         }
+        if(b.veteran)this.txt('强敌',352-v.inset,60,17,'#ffac66','left',800);
         const compact=v.header<1160;
         const dy=v.header<1111 ? Math.max(0,v.capY-17) : 0;
         const end=dy?W+v.inset-46:Math.min(W+v.inset-46,v.header-2);
@@ -704,9 +755,33 @@ export class Paint {
             this.button('slomo',28,259,137,39,g.slowMotion?'正常速度 Z':'慢放   Z',false,15);
             this.button('home',179,259,128,39,'结束训练',false,16);
             this.txt('训练   /   全技能开放   ·   冷却 1.25 秒',640,b.boss?141:116,16,'#abf5e8','center',650);
-        }else if(b.barrier){
-            const n=b.mobs.filter(f=>b.active(f)&&f.hp>0).length;
-            this.txt('封印  '+(b.room+1)+' / '+b.map.seals.length+'      '+(n?'剩余 '+n+' 只':'前往右侧  ›'),640,102,17,n?ivory:'#92ffe2','center',650)
+        }else if(!b.boss){
+            const room=b.barrier,guard=b.warden,zone=b.dangerZone;
+            const action=zone&&b.x>=zone.x&&b.x<zone.x+zone.w?'   ·   '+terrainNames[b.region]:'';
+            let label=routeType(i)+'   ·   ';
+            if(room){
+                const n=b.mobs.filter(f=>b.active(f)&&f.hp>0).length;
+                const rune=room.rune&&!room.rune.got?room.rune:null;
+                label+=(b.room+1)+' / '+b.map.seals.length+'     ';
+                if(room.clear)label+=b.ready?'进入光门  ›':'跃过断桥  ›';
+                else if(b.ambush)label+='伏兵将至';
+                else if(!n&&rune)label+=(b.x>rune.x+55?'← ':b.x<rune.x-55?'→ ':'↑ ')+'落到符印上';
+                else label+='剩余 '+n+' 只'+(rune?'   ·   高台符印未亮':room.rune?'   ·   符印已亮':'');
+            }else label+=guard?'击败精英  '+b.mobs.filter(m=>m.elite&&!m.hp).length+' / 2':'进入光门  ›';
+            this.txt(label+action,640,105,17,b.ready||room?.clear?'#92ffe2':ivory,'center',700);
+            // Keep a distant ambush visible, even when the hero camps the exit.
+            if(room&&!room.clear||guard&&b.x>b.map.decks[guard.deck].x){
+                const left=b.cam+v.x+12,right=left+v.w-24;
+                for(const dir of [-1,1]){
+                    const hidden=b.mobs.find(m=>m.hp>0&&(room?m.deck===room.room&&(!m.reserve||b.ambush):m===guard)
+                        &&(dir<0?m.x<left:m.x>right));
+                    if(!hidden)continue;
+                    const px=dir<0?v.left+51:v.right-51,py=272;
+                    this.box(px-42,py-16,84,32,'#1b1126e8','#f4a569',7);
+                    const text=hidden.reserve?'伏兵':hidden.elite?'精英':'守卫';
+                    this.txt(dir<0?'‹  '+text:text+'  ›',px,py,17,'#ffcd8a','center',750);
+                }
+            }
         }
         if(b.chainTime>0&&b.combo>1){
             this.txt(b.combo,1227,181,47,gold,'right',900,true);
@@ -749,7 +824,7 @@ export class Paint {
         this.line(381, 203, 518);
         if (g.screen === 'help') {
             this.txt('冒险指南', 640, 161, 34, ivory, 'center', 850, true);
-            const rows = [['移动','← → 移动，↑ 跳跃，空中再按 ↑ 二段跳'],['战斗','按住 J 连击，Q E R T Y 或 1 – 5 施放战技'],['反击','Shift 闪避躲开攻击，短时间内下一击伤害提升'],['歼灭','清除当前区域的敌人，解除封印后向右走'],['穿越','沿金币跳过断崖，经过旗帜后可从此处复活'],['养成','营地按 H 学习技能，消耗金币强化武器'],['训练','营地按 G 试招，B 看骨架，Z 慢放，[ ] 换敌人']];
+            const rows = [['移动','← → 移动，↑ 跳跃，空中再按 ↑ 二段跳'],['战斗','按住 J 连击，Q E R T Y 或 1 – 5 施放战技'],['反击','Shift 闪避躲开攻击，短时间内下一击伤害提升'],['破阵','清场后落到符印上。出现红圈时跳跃或闪避'],['突围','击败两名金标精英。弹跳台自动起跳，可接二段跳'],['养成','营地按 H 学习技能，消耗金币强化武器'],['难度','营地按 V 切换强敌模式，按 G 进入训练场']];
             rows.forEach(([title, desc], i) => { this.txt(title, 364, 240 + i * 40, 19, gold, 'left', 700); this.txt(desc, 453, 240 + i * 40, 18, gray); });
             this.button('home', 480, 530, 320, 55, '我知道了', true);
         }
@@ -766,7 +841,7 @@ export class Paint {
         else if (b) {
             const win = b.finished === 1, stage = s.stage, lv = stats(s).lv;
             this.txt(win ? (stage === 20 ? '王冠陨落 · 三章通关' : stage === 21 ? '旧巢已平定' : '关卡胜利') : '挑战失败', 640, 162, 35, gold, 'center', 900, true);
-            this.txt(stageCode(stage) + '    ' + titles[stage], 640, 243, 22, ivory, 'center', 700);
+            this.txt((b.veteran?'强敌   ·   ':'')+stageCode(stage) + '    ' + titles[stage], 640, 243, 22, ivory, 'center', 700);
             if (win) {
                 for (let j = 0; j < 3; j++)
                     this.star(556 + j * 84, 312 - (j === 1 ? 10 : 0), j === 1 ? 40 : 33, b.stars > j);

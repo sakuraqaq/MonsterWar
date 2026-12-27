@@ -18,40 +18,57 @@ assert.equal(all.size,58)
 let raw=null
 const store={getItem:()=>raw,setItem:(_,v)=>raw=v}
 const g=new Game(store,noop,noop);g.save.auto=true
-function route(b){
- let jumped=-1,landing=-1
- for(let frame=0;frame<120*80&&!b.finished;frame++){
-  const d=b.map.decks[b.ground]
-  if(d){
-   jumped=-1
-   if(d.type!=="ledge"&&b.x>d.x+d.w-65&&d.x+d.w<b.map.length-2){
-    jumped=frame;landing=b.ground+1;b.press('jump')
+// Drive real controls. Aim at a landing, not a time script, so that moving
+// platforms, stomps, knock-ups and landing on a side ledge are all exercised.
+function expedition(b){
+ const terrain=b.map.decks.filter(d=>d.type!=='ledge')
+ const direction=n=>({right:n>0,left:n<0})
+ let target=null
+ for(let frame=0;frame<120*230&&!b.finished;frame++){
+  const d=b.map.decks[b.ground], seal=b.barrier, w=b.warden
+  const room=seal&&!seal.clear
+  const defend=w&&b.x>=b.map.decks[w.deck].x+18
+  const foes=b.near(1850)
+  let m=room?foes[0]:defend?w:undefined
+  let dir=1
+  if(m){
+   target=null
+   const dx=m.x-b.x
+   dir=Math.abs(dx)>85?Math.sign(dx):0
+   if(Math.abs(dx)<220){
+    for(let i=0;i<5;i++)if(b.rank(i)&&b.cool[i]<=0&&b.castUntil<=b.time){b.skill(i);break}
    }
-  }else if(jumped>=0&&frame-jumped>=58&&b.jumps===1){
-   const next=b.map.decks[landing]
-   if(next){
-    const dy=next.y-b.y, dt=(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+3560*dy)))/1780
-    const landingX=b.x+346*dt
-    if(dy<0||landingX<next.x+28)b.press('jump')
+   if(d&&b.hazards.some(h=>h.left<.32&&Math.abs(h.x-b.x)<h.r+10))b.press('jump')
+   if(d&&b.y<m.y-135&&d.type==='ledge')dir=b.x<d.x+d.w*.5?-1:1
+  }else if(room){
+   const rune=seal.rune
+   dir=0
+   if(!b.ambush && rune&&!rune.got){
+    const dx=rune.x-b.x
+    dir=Math.abs(dx)>14?Math.sign(dx):0
+    if(d&&Math.abs(dx)<55||!d&&b.jumps===1&&b.vy>-75)b.press('jump')
    }
-  }
-  if(b.near(330).length&&b.cool[0]<=0)b.press('q')
-  if(b.hp<b.st.hp*.9&&b.cool[1]<=0)b.press('e')
-  b.tick(tick,{right:true})
- }
- return b.finished
-}
-function rooms(b){
- for(let f=0;f<120*140 && !b.finished;f++){
-    const m=b.near(1800)[0]
-    const d=m?m.x-b.x:1000
-    const move=Math.abs(d)>100
-    if(m&&Math.abs(d)<210){
-      for(let i=0;i<5;i++)if(b.rank(i)&&b.cool[i]<=0&&b.castUntil<b.time){b.skill(i);break}
+  }else{
+   if(d){
+    target=null
+    const next=terrain.find(p=>p.x>d.x+d.w+5)
+    if(next&&(d.type!=='ledge'||next.x-b.x<328)&&b.x>=d.x+d.w-58){target=next;b.press('jump')}
+   }else{
+    if(b.vy<-900)target=terrain.find(p=>p.x>b.x+86)
+    if(!target)target=terrain.find(p=>p.x+p.w>b.x+56)
+    if(target){
+     const dy=target.y-b.y, t=(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+3560*dy)))/1780
+     const x=b.x+346*t
+     if(b.jumps===1&&b.vy>-50&&(dy<0||x<target.x+36))b.press('jump')
+     if(b.x>target.x+target.w-78&&b.y<target.y)dir=0
     }
-    b.tick(tick,{right:move&&d>0,left:move&&d<0})
+   }
+   if(foes.length&&b.near(360).length&&b.cool[0]<=0)b.press('q')
+  }
+  b.tick(tick,direction(dir))
  }
- if(b.finished!==1)console.log('room',b.room,b.x,b.y,b.hp,b.barrier,b.near(1800).map(m=>[m.id,m.hp,m.x,m.y]))
+ if(b.finished!==1)console.log('stalled',b.room,Math.round(b.x),Math.round(b.y),b.hp,b.barrier,b.near(1800).map(m=>[m.id,m.hp,Math.round(m.x),Math.round(m.y)]),b.ground)
+ return b.finished
 }
 function fight(b){
  for(let frame=0;frame<120*125&&!b.finished;frame++){
@@ -61,7 +78,12 @@ function fight(b){
    if(b.cool[1]<=0&&b.time>1)b.press('e')
    for(let j=2;j<5;j++)if(b.rank(j)&&b.cool[j]<=0&&b.castUntil<b.time){b.skill(j);break}
   }
-  if(b.hazards.some(h=>h.left<.32&&Math.abs(h.x-b.x)<h.r)&&b.ground>=0)b.press('jump')
+  // Respond to the telegraph. High pillars need a second jump or a timed dash.
+  const danger=b.hazards.find(h=>h.left<.38&&Math.abs(h.x-b.x)<h.r+12)
+  const shot=b.shots.some(s=>!s.owner&&Math.abs(s.x+.08*s.vx-b.x)<s.r+26&&Math.abs(s.y+.08*s.vy-b.y+62)<s.r+60)
+  if(b.inv<=0&&b.cool[5]<=0&&(shot||danger&&danger.left<.095&&b.y>danger.y-232))b.press('dash')
+  else if(danger&&b.ground>=0&&b.dash<=0)b.press('jump')
+  else if(danger&&b.jumps===1&&b.vy>-370&&b.vy<150)b.press('jump')
   b.tick(tick,{left:move&&dist<0,right:move&&dist>0})
  }
  return b.finished
@@ -69,8 +91,8 @@ function fight(b){
 for(let i=0;i<22;i++){
  assert.equal(g.save.unlocked,i)
  g.save.stage=i;for(let k=2;k<5;k++)if(!g.save.skills[0][k])g.act('learn'+k);g.play();const b=g.battle
- if(b.map.arena)fight(b);else if(b.map.seals.length)rooms(b);else route(b)
- console.log(stageCode(i),'result',b.finished,'secs',b.time.toFixed(1),'hp',b.hp,'kills',b.kills,'falls',b.falls,'coins',b.coins,'x',Math.round(b.x))
+ if(b.map.arena)fight(b);else expedition(b)
+ console.log(stageCode(i),'result',b.finished,'secs',b.time.toFixed(1),'hp',b.hp,'hurt',b.damageTaken,'kills',b.kills,'falls',b.falls,'coins',b.coins,'x',Math.round(b.x))
  assert.equal(b.finished,1)
  g.collect();assert.deepEqual(g.save,new Game(store,noop,noop).save)
  if(stats(g.save).cost<=g.save.gold)g.act('upgrade')
@@ -453,4 +475,109 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
   prev=Math.min(...heights)
  }
  console.log('12 hero heights in 4 ordered tiers. Portrait crops, stride, jump and bow release in both directions OK.')
+}
+
+// Route invariants, physical gates and counterplay introduced in 2.3.
+{
+ const {isPath,routeType}=require('../assets/scripts/Content.ts')
+ const {enemyLife}=require('../assets/scripts/Battle.ts')
+ const old=[5550,8460,12800,14800], modes=new Set(),layouts=new Set()
+ let guards=0,ambushes=0,runes=0
+ for(const id of range(22)){
+  const b=new Battle(fresh(),id,noop)
+  modes.add(routeType(id))
+  for(const m of b.mobs){
+   const region=Math.floor(id/7)
+   const prev=m.boss?old[region]:Math.round((102+region*62+id*7)*(1+(m.id%5)*.09))
+   assert(m.hp>prev*1.25)
+   assert.equal(m.max,enemyLife(id,m.id,m.elite))
+  }
+  if(b.map.arena){
+   b.hit(b.boss,b.boss.max*.32/b.st.atk)
+   b.boss.cd=.15;b.tick(tick,{})
+   assert.equal(b.surge,1)
+   simulate(b,100)
+   assert(b.hazards.some(h=>h.channel===100+b.boss.id))
+   b.boss.hp=Math.round(b.boss.max*.25);b.boss.cd=.15;b.tick(tick,{})
+   assert.equal(b.surge,2)
+   continue
+  }
+  const map=b.map
+  layouts.add(map.decks.map(d=>[d.x,d.y,d.w,d.type].join('/')).join(','))
+  assert.equal(map.decks[map.checkDeck].x+85,map.checkpoint)
+  assert.equal(map.decks[map.checkDeck].type,'floor')
+  for(const d of map.decks)assert(d.x>=0&&d.w>0&&d.x+d.w<=map.length&&d.y>0)
+  for(const sp of map.spawns){
+   const d=map.decks[sp.deck]
+   assert(sp.at>d.x&&sp.at<d.x+d.w)
+  }
+  if(isPath(id)){
+   assert.equal(b.mobs.filter(m=>m.elite).length,2)
+   while(b.warden){
+    guards++
+    const guard=b.warden,limit=b.forwardLimit
+    b.x=map.gate;b.tick(tick,{})
+    assert(b.x<=limit&&!b.ready&&!b.finished)
+    b.hit(guard,999)
+    assert(b.forwardLimit>limit)
+   }
+   assert(b.ready)
+  }else{
+   for(let i=0;i<map.seals.length;i++){
+    const seal=map.seals[i],deck=map.decks[seal.room]
+    b.room=i;b.x=deck.x+175;b.y=deck.y;b.ground=seal.room
+    const backup=b.mobs.filter(m=>m.deck===seal.room&&m.reserve)
+    for(const m of b.mobs)if(b.active(m))b.hit(m,999)
+    b.tick(tick,{})
+    if(backup.length){
+     ambushes++
+     assert(!seal.clear&&b.ambush)
+     for(const m of backup){b.hit(m,999);assert.equal(m.hp,m.max)}
+     simulate(b,160)
+     assert(!b.ambush&&backup.every(m=>b.active(m)))
+     for(const m of backup)b.hit(m,999)
+     b.tick(tick,{})
+    }
+    if(seal.rune){
+     runes++
+     assert(!seal.clear&&!seal.rune.got)
+     b.x=seal.rune.x;b.y=seal.rune.y+55;b.vy=0
+     simulate(b,3);assert(seal.rune.got)
+    }
+    assert(seal.clear)
+   }
+   assert(b.ready)
+  }
+ }
+ assert.equal(layouts.size,18);assert.equal(modes.size,7)
+ assert.equal(guards,12);assert.equal(runes,11);assert(ambushes>10)
+ const spring=new Battle(fresh(),4,noop)
+ spring.mobs=[]
+ const pad=spring.map.decks.find(d=>d.type==='spring')
+ spring.x=pad.x+90;spring.y=pad.y-1;spring.vy=280;spring.ground=-1
+ spring.tick(tick,{})
+ assert(spring.vy<-1000&&spring.jumps===1)
+ spring.press('jump');spring.tick(tick,{})
+ assert(spring.jumps===2&&spring.vy<0)
+ const saved=fresh();delete saved.veteran
+ let json=JSON.stringify(saved)
+ const disk={getItem:()=>json,setItem:(_,v)=>json=v}
+ const g=new Game(disk,noop,noop)
+ assert.equal(g.save.veteran,false)
+ g.key('KeyV',true);g.key('KeyV',false)
+ assert(new Game(disk,noop,noop).save.veteran)
+ const strong=new Battle(g.save,0,noop),regular=new Battle(fresh(),0,noop)
+ assert(strong.mobs[0].hp>regular.mobs[0].hp)
+ strong.hp=regular.hp=1
+ for(const b of [strong,regular]){b.heal(100);b.coins=65;b.finish(true)}
+ assert.equal(strong.hp,66);assert.equal(regular.hp,101)
+ assert.equal(strong.coins,135);assert.equal(regular.coins,100)
+ const practice=new Battle(g.save,6,noop,13)
+ assert(!practice.veteran&&practice.mobs[0].hp===999999)
+ const dodge=new Battle(fresh(),7,noop)
+ dodge.guard=100;dodge.hurtHero(100,false,true)
+ assert.equal(dodge.damageTaken,45)
+ dodge.press('dash');dodge.hurtHero(100,false,true)
+ assert.equal(dodge.damageTaken,45)
+ console.log('18 distinct courses, 7 objectives, '+guards+' roadblocks, '+ambushes+' ambushes, '+runes+' seals, springs, 8 boss transitions, save migration and Veteran rewards OK.')
 }

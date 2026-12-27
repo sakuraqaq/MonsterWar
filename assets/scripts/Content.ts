@@ -68,11 +68,15 @@ export const stageCode=(i:number)=>i===21?'EX':(1+Math.floor(i/7))+'-'+(1+i%7);
 export const regionId=(i:number)=>Math.floor(i/7);
 export const isArena=(i:number)=>i%7===6||i===21;
 export const isPath=(i:number)=>i<21&&(i%7===1||i%7===4);
-export const routeType=(i:number)=>isArena(i)?'首领':isPath(i)?'穿越':'歼灭';
+export const routeType=(i:number)=>isArena(i)?'首领':['歼灭','突围','伏击','破阵','险渡','围猎'][i%7];
+export const routeHints = [
+    '清除守卫，跃过断桥', '击破两道精英封锁', '留意身后的第二波', '跃上高台点亮符印', '连跳穿过碎裂栈道', '击败精英与援军',
+];
+export const terrainNames = ['缠根','晶刺','炎雨'];
 export const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 export const clamp = (n: number, l: number, r: number) => Math.max(l, Math.min(r, n));
 export function fresh() {
-    return { hero: 0, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,1,0,0,0]), stars: range(titles.length).map(() => 0), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
+    return { hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,1,0,0,0]), stars: range(titles.length).map(() => 0), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
 }
 export type Save = ReturnType<typeof fresh>;
 export const needed = (lv: number) => 60 + lv * 24;
@@ -103,6 +107,7 @@ export type Loot = {
     y: number;
     type: string;
     got: boolean;
+    room?: number;
 };
 type Layout = [
     number,
@@ -142,68 +147,170 @@ const patrols:Record<number,number[][]>={
  14:[[38,40],[39,41,42],[43,44,45],[46,47,38]],16:[[48,49],[50,51,42],[52,54,46],[56,55,48]],
  17:[[52,53,55],[57,58,43],[59,60,57],[61,49,62]],19:[[63,59,51],[64,58,60],[62,61,56],[65,64,63]]
 };
-export function course(stage: number, practice=0) {
-    const waves=practice?[[practice]]:patrols[stage];
-    const seals:{start:number,end:number,room:number,clear:boolean}[]=[];
-    if(waves){
-        const decks:Deck[]=[],spawns:{id:number,at:number,deck:number}[]=[],loot:Loot[]=[];
-        let start=0;
-        const add=(x:number,y:number,w:number,type:string)=>decks.push({x,y,w,ox:x,oy:y,type,timer:0,phase:x/512});
-        const layout=[[0,35,-20,0],[0,-45,25,-30],[0,20,55,-15],[0,-64,-16,25]][stage%4];
-        waves.forEach((row,i)=>{
-            const w=practice?W:1110+((stage*3+i*2)%5)*78, y=practice?498:502+layout[i];
-            const deck=decks.length;
-            add(start,y,w,'floor');
-            seals.push({start,end:start+w,room:deck,clear:false});
-            row.forEach((id,k)=>spawns.push({id,at:start+(practice?755:520+(w-670)*k/Math.max(1,row.length-1)),deck}));
-            if(!practice){
-                const offset=(stage*2+i)%4;
-                const x=start+w*(offset%2?.32:.64),ay=y-139-offset*12;
-                add(x-120,ay,240,'ledge');
-                if(offset===2||offset===3)add(start+w*(offset===2?.23:.71)-98,y-122,196,'ledge');
-                loot.push({x,y:ay-56,type:i<3?'star':'potion',got:false});
-                for(let j=0;j<5;j++)loot.push({x:start+245+j*51,y:y-43-32*Math.sin(j*.785),type:'coin',got:false});
-            }
-            start+=w;
+type Spawn = {id:number, at:number, deck:number, elite?:boolean, reserve?:boolean};
+type Seal = {start:number, end:number, room:number, clear:boolean, rune?:Loot};
+
+// Each entry is the crossing AFTER a sealed room. The long upper ledges let
+// skilled players bypass a moving or crumbling step on the lower route.
+const links:Record<number,string[]> = {
+    0:['step','fork'], 2:['rise','split','raft'], 3:['vine','rise'], 5:['split','raft','vault'],
+    7:['lift','split'], 9:['shaft','fork','lift'], 10:['vault','shaft','rise'], 12:['raft','vault','split'],
+    14:['fork','raft','rise'], 16:['split','lift','vault'], 17:['rise','vault','shaft'], 19:['vault','split','shaft']
+};
+// [width, offset from interpolated floor, movement type]
+const spans:Record<string,[number,number,string][]> = {
+    step:[[305,-55,'floor']],
+    fork:[[295,20,'floor'],[302,-32,'floor']],
+    rise:[[310,-96,'floor'],[286,-153,'fragile']],
+    vine:[[268,-50,'fragile'],[295,-105,'floor']],
+    split:[[290,16,'fragile'],[292,-8,'fragile']],
+    raft:[[364,-34,'slide'],[270,-83,'floor']],
+    lift:[[322,-38,'lift'],[280,-118,'floor']],
+    shaft:[[270,-18,'floor'],[305,-87,'lift'],[280,-143,'fragile']],
+    vault:[[286,8,'spring'],[304,-209,'floor'],[272,-103,'fragile']]
+};
+// Second waves enter only after the opening patrol is dead. They can approach
+// from either side, even when the player has already reached the exit.
+const reserves:Record<number,number[][]> = {
+    2:[[],[21,14],[],[13,24]], 5:[[15],[],[25],[20,13]],
+    9:[[29,32],[],[34,30],[33,27]], 12:[[],[28,32],[26],[34,37]],
+    16:[[],[41,47],[54,49],[51,50]], 19:[[45,52],[56,59],[61],[62,65,46]]
+};
+const sentries:Record<number,[number,number]> = {
+    0:[3,6],1:[3,9],3:[4,8],4:[5,10],6:[3,8],7:[6,11]
+};
+const detours:Record<number,string[]> = {
+    0:['fork'],1:['vault','vine'],3:['shaft'],4:['lift','vault'],6:['split','raft'],7:['vault','shaft']
+};
+
+export function course(stage:number,practice=0) {
+    const decks:Deck[]=[],spawns:Spawn[]=[],loot:Loot[]=[],seals:Seal[]=[],vents:number[]=[];
+    const add=(x:number,y:number,w:number,type='floor')=>{
+        decks.push({x,y,w,ox:x,oy:y,type,timer:0,phase:decks.length*1.7});
+        return decks.length-1;
+    };
+    const prize=(x:number,y:number,type:string,room?:number)=>{
+        const item={x,y,type,got:false,room};loot.push(item);return item;
+    };
+    const coins=(x:number,y:number,to:number,end:number,n:number,arc=0)=>{
+        for(let k=0;k<n;k++){
+            const u=k/(n-1);
+            prize(x+(to-x)*u,y+(end-y)*u-arc*Math.sin(u*Math.PI),'coin');
+        }
+    };
+    // Each bridge follows the previous room. Side branches are never an
+    // implicit requirement for a normal jump.
+    const bridge=(name:string,left:number,y:number,toY:number)=>{
+        const steps=spans[name],gap=name==='raft'?128:stage<6?142:168;
+        let x=left+gap;
+        steps.forEach(([w,dy,type],i)=>{
+            const py=Math.round(y+(toY-y)*(i+1)/(1+steps.length)+dy);
+            add(x,py,w,type);
+            coins(x+57,py-57,x+w-57,py-57,3,18);
+            x+=w+gap;
         });
-        const cp=decks[seals[Math.floor(waves.length/2)].room],last=decks[seals[seals.length-1].room];
-        return {decks,spawns,loot,vents:[] as number[],length:start,checkpoint:cp.x+80,checkY:cp.y,endY:last.y,gate:start-96,arena:!!practice,seals};
-    }
-    const track=regionId(stage)*3+(stage%7===4?1:0);
-    const arena = isArena(stage), raw: Layout = arena ? [[0, 498, W]] : routes[track];
-    const decks: Deck[] = raw.map(([x, y, w, type = 'floor'], i) => ({ x, y, w, type, ox: x, oy: y, timer: 0, phase: i * 1.7 }));
-    const loot: Loot[] = [], spawns: {
-        id: number;
-        at: number;
-        deck: number;
-    }[] = [], vents: number[] = [];
-    const ground = decks.filter(d => d.type !== 'ledge'), end = ground[ground.length - 1], length = end.x + end.w;
-    const cp = ground.filter(d => d.type === 'floor' && d.w >= 550).sort((a, b) => Math.abs(a.x - length * .5) - Math.abs(b.x - length * .5))[0];
-    const checkpoint = arena ? 0 : cp.x + 85;
-    if (arena)
-        spawns.push({ id: 66 + regionId(stage), at: 839, deck: 0 });
-    else {
-        const upper = decks.filter(d => d.type === 'ledge');
-        [upper[0], upper[Math.floor(upper.length / 2)], upper[upper.length - 1]].forEach(d => loot.push({ x: d.x + d.w / 2, y: d.y - 55, type: 'star', got: false }));
-        ground.forEach((d, i) => {
-            const ids = groups[track][i] || [];
-            ids.forEach((id, k) => spawns.push({ id, deck: i, at: d.x + (i ? d.w * (.37 + .45 * (k + 1) / ids.length) : 475 + 218 * k) - (d === end ? 115 : 0) }));
-            if (i < ground.length - 1) {
-                const next = ground[i + 1];
-                for (let n = 0; n < 5; n++) {
-                    const t = n / 4;
-                    loot.push({ x: d.x + d.w - 78 + (next.x - d.x - d.w + 156) * t, y: d.y + (next.y - d.y) * t - 72 - 94 * Math.sin(t * Math.PI), type: 'coin', got: false });
+        if(name==='fork'||name==='split'||name==='shaft'){
+            const h=Math.max(231,Math.min(y,toY)-(name==='shaft'?236:202));
+            add(left+gap+50,h,232,'ledge');
+            add(left+gap+410,h-65,246,'ledge');
+            coins(left+gap+92,h-54,left+gap+607,h-119,8,31);
+            if(name==='split')prize(left+gap+557,h-125,'potion');
+        }
+        return x;
+    };
+    const arena=!!practice||isArena(stage);
+    let length=W,cp=0,last=0;
+    if(arena){
+        add(0,498,W);
+        spawns.push({id:practice||66+regionId(stage),at:practice?755:839,deck:0});
+    }else if(!isPath(stage)){
+        const waves=patrols[stage];
+        let start=0;
+        const profile=[[0,35,-20,0],[0,-45,25,-30],[0,20,55,-15],[0,-64,-16,25]][stage%4];
+        waves.forEach((row,i)=>{
+            const w=1240+((stage*3+i*2)%5)*84,y=502+profile[i];
+            const deck=add(start,y,w);
+            const seal:Seal={start,end:start+w,room:deck,clear:false};
+            seals.push(seal);
+            const second=reserves[stage]?.[i]||[];
+            const squad=(ids:number[],reserve:boolean)=>ids.forEach((id,k)=>{
+                const elite=(i===waves.length-1||stage%7===5||stage%7===3&&i===1)
+                    && (reserve||!second.length) && k===ids.length-1;
+                const at=reserve ? start+155+(w-360)*k/Math.max(1,ids.length-1)
+                    : start+500+(w-705)*k/Math.max(1,ids.length-1);
+                spawns.push({id,at,deck,elite,reserve});
+            });
+            squad(row,false);squad(second,true);
+            const mirrored=(i+stage)%2===1;
+            const ledge=(u:number,h:number,width:number,type='ledge')=>{
+                const x=start+w*(mirrored?1-u:u);add(x-width/2,y-h,width,type);return x;
+            };
+            const high=stage%7===3, offset=high?248:142+(i+stage)%4*20;
+            const x=ledge(.65,offset,258);
+            if(high){
+                const runeX=ledge(.32,145,235);
+                seal.rune=prize(x,y-offset-55,'rune',deck);
+                if(i<3)prize(runeX,y-200,'star');
+            }else{
+                if(i<3)prize(x,y-offset-56,'star');
+                if((i+stage)%3!==0)ledge(.29,126,218);
+            }
+            if(i===3)prize(start+w*.47,y-64,'potion');
+            coins(start+192,y-50,start+401,y-50,4,34);
+            last=deck;
+            if(i===Math.floor(waves.length/2))cp=deck;
+            start=seal.end;
+            if(i+1<waves.length)start=bridge(links[stage][i],start,y,502+profile[i+1]);
+        });
+        length=start;
+    }else{
+        // Spread the old stepping stones around two larger sentry arenas.
+        const track=regionId(stage)*3+(stage%7===4?1:0);
+        const raw=routes[track],ground=raw.filter(d=>d[3]!=='ledge'),guards=sentries[track];
+        const ledges=raw.filter(d=>d[3]==='ledge');
+        const upper:number[]=[];
+        let shift=0;
+        ground.forEach(([ox,y,w,type],i)=>{
+            const guard=guards.includes(i);
+            if(guard){
+                const section=detours[track][i===guards[1]?0:1];
+                if(section){
+                    const prev=decks[last];
+                    shift=bridge(section,prev.x+prev.w,prev.y,y)-ox;
                 }
             }
-            if (d.type === 'floor' && d.w > 480)
-                for (let k = 0; k < 4; k++)
-                    loot.push({ x: d.x + (i ? 190 : 254) + 49 * k, y: d.y - 57, type: 'coin', got: false });
-            if (track >= 6 && i % 2 === 1)
-                vents.push(d.x - 68);
+            const x=ox+shift, width=guard?Math.max(w,1050):w;
+            const deck=add(x,y,width,type);
+            last=deck;
+            if(i===guards[0])cp=deck;
+            const ids=groups[track][i]||[];
+            ids.forEach((id,k)=>spawns.push({id,deck,elite:guard&&k===ids.length-1,
+                at:x+(guard?width*(.64+k*.095):!i?475+k*218:w*(.37+.45*(k+1)/ids.length))}));
+            if(guard && ids.length===1){
+                const ally=[14,21,32,33,47,54][regionId(stage)*2+Number(stage%7===4)];
+                spawns.push({id:ally,deck,at:x+369});
+            }
+            for(const [lx,ly,lw] of ledges){
+                if(lx>=ox&&lx<ox+w)upper.push(add(lx+shift,ly,lw,'ledge'));
+            }
+            if(guard&&!ledges.some(([lx,,lw])=>lx>=ox&&lx<ox+w&&lx-ox+lw>width-430))
+                add(x+width-365,y-172,221,'ledge');
+            if(i+1<ground.length){
+                const [nx,ny]=ground[i+1];
+                if(!guards.includes(i+1)||!detours[track][i+1===guards[1]?0:1])
+                    coins(x+width-78,y-72,nx+shift+width-w+78,ny-72,5,94);
+            }
+            if(!type&&width>480)coins(x+(i?190:254),y-57,x+(i?337:401),y-57,4);
+            if(track>=6&&i%2===1&&!guard)vents.push(x-68);
+            shift+=width-w;
         });
-        for (const d of upper)
-            if (!loot.some(l => l.type === 'star' && l.x === d.x + d.w / 2))
-                loot.push({ x: d.x + d.w / 2, y: d.y - 45, type: 'potion', got: false });
+        const stars=[upper[0],upper[Math.floor(upper.length/2)],upper[upper.length-1]];
+        upper.forEach(d=>{
+            const p=decks[d];
+            prize(p.x+p.w/2,p.y-55,stars.includes(d)?'star':'potion');
+        });
+        length=decks[last].x+decks[last].w;
     }
-    return { decks, spawns, loot, vents, length, checkpoint, checkY: cp.y, endY: end.y, gate: length - 118, arena,seals };
+    return {decks,spawns,loot,vents,seals,length,arena,checkpoint:arena?0:decks[cp].x+85,
+        checkDeck:cp, checkY:decks[cp].y, endY:decks[last].y,gate:length-108};
 }
