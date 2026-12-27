@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>魔物战争 · 动作工坊</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--gold:#f2cf8d;--mute:#90a3bc;--line:#2d3d57;--bg:#0f1727}
+body{margin:0;background:#080f1c;color:#ecf1fe;font:14px/1.5 "PingFang SC","Microsoft YaHei",sans-serif}
+body>header,main{max-width:1650px;margin:auto}
+body>header{height:81px;padding:0 3%;display:flex;gap:18px;align-items:center;border-bottom:1px solid var(--line)}
+h1,h2,h3{margin:0;font-family:"Songti SC",serif;color:#ffe9bf;letter-spacing:2px}
+h1{font-size:29px}h2{font-size:26px}h3{font-size:16px}small{color:var(--mute);letter-spacing:1px}
+header span{border-left:1px solid #5e5141;color:var(--gold);padding-left:20px;font-size:18px;letter-spacing:4px}
+header small{margin-left:auto}svg{width:37px;fill:none;stroke:#ebc37c;stroke-width:1.3}
+main{padding:22px 2.5%;display:grid;grid-template-columns:226px minmax(0,1fr) 228px;gap:18px}
+aside,article{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+aside{padding:18px 14px}article{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:9px}.split{justify-content:space-between}.row>*{min-width:0}
+button,select{font:inherit;cursor:pointer;background:#17243a;color:#d2e0f2;border:1px solid #354761;border-radius:6px;padding:8px 12px;transition:.15s}
+button:hover,select:hover{border-color:#cca661;background:#23334a}button[aria-pressed=true]{border-color:#e4ba6d;color:#ffdfa6;background:#3c3329}
+button:disabled{opacity:.6;cursor:wait}button.primary{border-color:#fce6b4;background:linear-gradient(#ffe1a3,#e2af60);color:#372008;font-weight:700}
+#units{margin-top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:clamp(485px,69vh,790px);overflow:auto;scrollbar-width:thin}
+#units button{padding:0 0 4px;overflow:hidden;font-size:13px}#units canvas{width:100%;display:block;background:radial-gradient(ellipse at bottom,#64718e66,transparent 80%)}
+select#pool{width:100%;margin-top:15px}
+#stage{position:relative;flex:auto;min-height:410px;background:radial-gradient(ellipse at 50% 58%,#304666 0,#16253d 52%,#0c1424 92%);isolation:isolate;overflow:hidden}
+#stage:before{content:"";position:absolute;inset:0;background:linear-gradient(#a6d8fd0b 1px,transparent 1px),linear-gradient(90deg,#a6d8fd0b 1px,transparent 1px);background-size:42px 42px;mask-image:radial-gradient(white 46%,transparent 86%)}
+#live{position:absolute;inset:0;width:100%;height:100%}
+#info{position:absolute;top:20px;left:24px;pointer-events:none;text-shadow:0 2px 4px #081126}
+#info small,#detail{display:block;margin-top:4px}#detail{font:12px monospace;color:#aec5da}
+#legend{position:absolute;bottom:14px;right:16px;font-size:12px;color:#8edfff}
+#playbar{padding:15px 20px;border-top:1px solid var(--line);background:#101a2d}
+#bar{width:100%;margin:10px 0 15px;cursor:ew-resize}
+input{accent-color:#f1cd89}input[type=checkbox]{width:16px;height:16px;vertical-align:middle}
+#anim{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0}
+#anim button{padding:9px 1px;font-size:13px}#anim button canvas{vertical-align:middle;border:1px solid #ba9b68;border-radius:4px;margin:0 4px 0 1px;width:23px;height:23px}#anim small{display:block;font-size:10px}
+label{display:flex;align-items:center;gap:7px;margin:10px 0;cursor:pointer;color:#ccdbf0}
+hr{border:0;border-top:1px solid var(--line);margin:19px 0 16px}
+#export button{width:100%;margin-top:8px}#meter,#clipinfo{font-family:monospace;color:#b7c8e2}
+#hint{font-size:12px;color:var(--mute);margin-top:10px}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#0b1422;color:#efd398;font-size:20px}
+@media(max-width:1010px){main{padding:12px;grid-template-columns:162px minmax(0,1fr) 175px;gap:8px}aside{padding:12px 8px}#units button{font-size:11px}#playbar{padding:8px}button,select{padding:6px}#tips{display:none}#units{max-height:550px}#anim button{font-size:12px}}
+@media(max-width:740px){body>header{height:60px}header small{display:none}h1{font-size:22px}main{grid-template-columns:1fr 1fr}article{grid-column:1/3;grid-row:1}#stage{min-height:355px}#meter{font-size:12px}#legend{font-size:10px}#info{top:10px;left:12px}h2{font-size:19px}}
+@media(min-width:741px){
+ body>header{height:66px}
+ main{height:calc(100dvh - 66px);min-height:528px;box-sizing:border-box;grid-template-rows:minmax(0,1fr);padding-block:13px}
+ #stage{min-height:0}
+ aside{overflow-y:auto;scrollbar-width:thin;min-height:0;padding:14px 11px}
+ #units{max-height:calc(100% - 98px)}
+ #anim{gap:5px;margin:8px 0}
+ #anim button{padding:5px 0}
+ hr{margin:12px 0}
+ #export button{padding:6px 2px}
+ label{margin:6px 0;font-size:13px}
+ #playbar{padding:11px 15px}
+ #bar{margin:6px 0 8px}
+}
+#flip{position:absolute;top:17px;right:18px;font-size:13px;color:#f4da99}
+#master:not([hidden]){display:flex;align-items:center;justify-content:center;gap:7px;color:#ffe7ba;background:linear-gradient(105deg,#0b1325,#1f2e49);border:1px solid #887549;padding-block:2px}
+#glimpse{width:39px;height:35px}
+</style>
+<header><svg viewBox="0 0 34 42"><path d="M17 1L32 8 30 27 17 41 4 27 2 8Z M17 7L23 18 17 31 11 18Z M7 17L17 22 27 17 M17 7V35"/></svg><h1>魔物战争</h1><span>动作工坊</span><small>12 个职业　 /　 54 种怪物　 /　 4 位首领</small></header>
+<main>
+<aside><div class="row split"><h3>角色图鉴</h3><small id="counter"></small></div>
+<select id="pool" aria-label="选择阵营"><option>守军 · 全部职业</option><option>幽影森林</option><option>水晶矿脉</option><option>熔核深渊</option><option>首领图录</option></select>
+<div id="units"></div></aside>
+<article>
+<div id="stage"><canvas id="live"></canvas><button id="flip" aria-pressed="false">⇄　左右翻转</button><div id="info"><h2 id="name"></h2><small id="detail"></small></div><div id="legend">● 关节　 ━ 骨架　 <span style="color:#ffcf81">━ 挂点</span></div></div>
+<div id="playbar"><div class="row split"><b id="clip"></b><small id="clipinfo"></small></div><input id="bar" type="range" min="0" max="1000" value="0" aria-label="动作进度">
+<div class="row split"><div class="row"><button id="prev" title="上一帧">◀</button><button id="play" class="primary">暂停</button><button id="next" title="下一帧">▶</button>
+<select id="rate" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option></select></div>
+<span id="meter"></span></div></div></article>
+<aside><h3>动作序列</h3><div id="anim"></div><hr><h3>画面图层</h3>
+<label><input id="bones" type="checkbox">显示骨架</label>
+<label><input id="body" type="checkbox" checked>角色分件</label>
+<label><input id="fx" type="checkbox" checked>光效与轨迹</label>
+<div class="row split"><small>缩放</small><input type="range" min="60" max="155" value="100" id="zoom" style="width:68%"></div>
+<hr><h3>导出素材</h3>
+<div id="export">
+<button id="master" hidden><canvas id="glimpse" width="78" height="70"></canvas>导出主贴图 · PNG</button><button id="sheet" class="primary">动作组图 · PNG</button><button id="still">当前帧 · PNG</button><button id="data">骨架数据 · JSON</button>
+</div>
+<div id="hint">主贴图只含当前招式的透明纹理。动作组图保留方向和图层，自动隐藏骨架线。<br><br><span id="tips">空格播放或暂停，左右方向键逐帧查看，B 键切换骨架。</span></div></aside>
+</main><div id="loading">正在装配角色与武器…</div>
+<script>
+const mod={},require=k=>mod[k];
+/*SOURCE*/
+const $=id=>document.getElementById(id)
+let id=0,action='skill5',phase=.18,running=true,last=0
+const v=$('live'),c=v.getContext('2d')
+const ranges=[0,12,26,38,66,70]
+function list(){
+ const n=$('pool').selectedIndex
+ $('counter').textContent=(ranges[n+1]-ranges[n])+' 位'
+ $('units').replaceChildren()
+ for(let i=ranges[n];i<ranges[n+1];i++){
+  const btn=document.createElement('button'),cv=canvas(168,124),ctx=cv.getContext('2d')
+  btn.title=names[i];btn.dataset.id=i
+  if(i<12){ctx.translate(75,338);ctx.scale(1.95,1.95);render(ctx,i,{...data(i,'idle',0),fx:false,portrait:true})}
+  else{const [x,y,w,h]=frames[i],k=Math.min(158/w,114/h);ctx.drawImage(require('./Beasts').sample(imgs,i),borders[i]?0:x,borders[i]?0:y,w,h,84-w*k/2,62-h*k/2,w*k,h*k)}
+  btn.append(cv,names[i]);btn.onclick=()=>select(i);$('units').append(btn)
+ }
+}
+function select(i){
+ id=i
+ if(!actions(i).includes(action))action='skill1'
+ $('name').textContent=names[i]
+ const joints=Object.keys(pose(i,action,0)).length
+ $('detail').textContent=(i<12?heroes[i].kind+'　 /　身高 '+T.heightTier[i]:i>=66?'首领':'魔物')+'　 /　'+joints+' 个骨骼节点'
+ for(const btn of $('units').children)btn.setAttribute('aria-pressed',+btn.dataset.id===id)
+ $('anim').replaceChildren()
+ for(const a of actions(i)){
+  const btn=document.createElement('button')
+  btn.dataset.action=a;btn.textContent=title(id,a);btn.onclick=()=>choose(a)
+  if(i<12&&a.startsWith('skill')){
+   const box=canvas(64,64),sheet=imgs['ui'+Math.floor(i/4)],w=sheet.width/5,h=sheet.height/4
+   box.getContext('2d').drawImage(sheet,w*(+a.slice(5)-1)+4,h*(i%4)+4,w-8,h-8,0,0,64,64)
+   btn.prepend(box)
+  }
+  $('anim').append(btn)
+ }
+ choose(action)
+}
+function updateTexture(){
+ const im=master(id,action,flipped)
+ $('master').hidden=!im
+ if(!im)return
+ const ctx=$('glimpse').getContext('2d')
+ ctx.clearRect(0,0,78,70);ctx.drawImage(im,4,0,70,70)
+ $('master').title=title(id,action)+' · '+im.width+' × '+im.height+' · 透明 PNG'
+}
+function choose(a){
+ action=a;phase=running?0:.4;updateTexture()
+ $('clip').textContent=title(id,a)
+ $('clipinfo').textContent=seconds(id,a).toFixed(2)+' 秒　/　'+count(id,a)+' 帧'
+ for(const btn of $('anim').children)btn.setAttribute('aria-pressed',btn.dataset.action===a)
+}
+function play(on){running=on;$('play').textContent=on?'暂停':'播放'}
+let flipped=false
+$('flip').onclick=()=>{flipped=!flipped;$('flip').setAttribute('aria-pressed',String(flipped));updateTexture()}
+function step(delta){play(false);const n=count(id,action);phase=((Math.floor(phase*n+.00001)+delta+n)%n)/n}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
+$('play').onclick=()=>play(!running)
+$('pool').onchange=()=>{list();select(ranges[$('pool').selectedIndex])}
+$('bar').oninput=()=>{play(false);phase=Math.min(.99999,+$('bar').value/1000)}
+$('body').onchange=()=>{if(!$('body').checked){$('fx').checked=true;$('bones').checked=false}}
+$('fx').onchange=()=>{if(!$('fx').checked)$('body').checked=true}
+addEventListener('keydown',e=>{
+ if(e.target.tagName==='SELECT')return
+ if(e.code==='Space')play(!running)
+ else if(e.code==='KeyB')$('bones').checked=!$('bones').checked
+ else if(e.code==='ArrowLeft'||e.code==='ArrowRight')step(e.code==='ArrowLeft'?-1:1)
+ else return
+ e.preventDefault()
+})
+function tick(t){
+ if(running)phase=(phase+Math.min(.05,(t-last)/1000)*Number($('rate').value)/seconds(id,action))%1
+ last=t
+ const w=v.clientWidth,h=v.clientHeight,r=Math.min(2.5,devicePixelRatio||1)
+ if(v.width!==Math.round(w*r)||v.height!==Math.round(h*r)){v.width=Math.round(w*r);v.height=Math.round(h*r)}
+ c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,w,h)
+ const hero=id<12,skill=action.startsWith('skill')
+ let k=Math.min(w/(hero?(skill?540:400):500),h/(hero?(skill?396:346):315))*$('zoom').value/100
+ let x=w*(hero?(skill?.37:.455):.62),y=h*(hero?(skill?.75:.805):.765)
+ if(skill||action==='attack'){
+  const box=bounds(id,action),margin=Math.min(76,.15*h)
+  const fit=Math.min((w-30)*box.scale/box.width,(h-margin-21)*box.scale/box.height)
+  k=Math.min(Math.min(w/365,h/262),fit)*$('zoom').value/100
+  x=w*.5+(box.anchorX-box.width*.5)/box.scale*k
+  y=(h+margin-21)*.5+(box.anchorY-box.height*.5)/box.scale*k
+ }
+ c.save();c.translate(flipped?w-x:x,y);c.scale(flipped?-k:k,k)
+ c.fillStyle='#060d1c77';c.beginPath();c.ellipse(0,1,hero?66:100,8,0,0,Math.PI*2);c.fill()
+ c.strokeStyle='#c4dfff40';c.lineWidth=.6;c.beginPath();c.moveTo(-500,1);c.lineTo(500,1);c.stroke()
+ render(c,id,{...data(id,action,phase),skeleton:$('bones').checked,fx:$('fx').checked,sprite:$('body').checked})
+ c.restore()
+ $('legend').hidden=!$('bones').checked
+ $('bar').value=phase*1000
+ const n=count(id,action)
+ $('meter').textContent=String(Math.floor(phase*n)+1).padStart(2,'0')+' / '+n+' F'
+ requestAnimationFrame(tick)
+}
+function save(blob,name){
+ const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=names[id]+'-'+name
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),6000)
+}
+function png(still){
+ const layer=!$('body').checked?'fx':!$('fx').checked?'body':'all'
+ const {out}=sheet(id,action,layer,still?phase:null,still&&$('bones').checked,flipped)
+ const filename=title(id,action)+(flipped?'-翻转':'')+(layer==='fx'?'-纯特效':layer==='body'?'-动作':'')+(still?'-单帧':'-组图')+'.png'
+ out.toBlob(b=>save(b,filename))
+}
+$('master').onclick=()=>{
+ const im=master(id,action,flipped),filename=title(id,action)+(flipped?'-翻转':'')+'-主贴图.png'
+ if(im)im.toBlob(b=>save(b,filename),'image/png')
+}
+$('sheet').onclick=()=>png(false);$('still').onclick=()=>png(true)
+$('data').onclick=()=>save(new Blob([JSON.stringify(record(id))],{type:'application/json'}),'骨架.json')
+loaded.then(()=>{list();select(0);$('loading').remove();window.ready=true;requestAnimationFrame(tick)}).catch(e=>{$('loading').textContent='加载失败，请重新打开完整文件';console.error(e)})
+</script></html>

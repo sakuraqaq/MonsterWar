@@ -1,0 +1,82 @@
+// Compile the same game & renderer for a dependency-free single-file Web preview.
+// Usage: node tools/offline.cjs output.html  (requires typescript)
+const fs=require('node:fs'),path=require('node:path'),ts=require('typescript')
+const read=(p)=>fs.readFileSync(path.resolve(__dirname,'../assets/'+p))
+const res={}
+for(const f of fs.readdirSync(path.resolve(__dirname,'../assets/resources'))){
+ const [k,ext]=f.split('.');if(['icons','monsters'].includes(k))continue;if(f.endsWith('.meta')||!['png','jpg','mp3'].includes(ext))continue
+ res[k]='data:'+({png:'image/png',jpg:'image/jpeg',mp3:'audio/mpeg'}[ext])+';base64,'+read('resources/'+f).toString('base64')
+}
+const modules=['Frames','Tactics','Content','Viewport','Tracks','Skins','Skeleton','TextureRegions','Arcana','Motion','Sorcery','Puppet','Beasts','Battle','Foley','Game','Paint'].map(name=>{
+ const src=ts.transpileModule(read('scripts/'+name+'.ts').toString(),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
+ return '((exports)=>{'+src.outputText+'})(mod["./'+name+'"]={});'
+}).join('\n')
+fs.writeFileSync(process.argv[2]||'MonsterWar.html',`<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>魔物战争 · 断界远征  |  PC</title>
+<style>
+*{margin:0;box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#040815;color:#ffe7bd}
+body{display:grid;place-items:center;font:24px serif}
+canvas{position:absolute;top:0;left:0;display:block}
+#wait{position:absolute;pointer-events:none}
+</style><body><div id="wait">正在载入魔物战争…</div><canvas width="1280" height="720"></canvas>
+<script>(()=>{'use strict';const mod={},require=k=>mod[k];
+${modules}
+const res=${JSON.stringify(res)}
+const c=document.querySelector('canvas'),ctx=c.getContext('2d'),images={}
+const {Game}=mod['./Game'],{Cues}=mod['./Foley'],{Paint}=mod['./Paint'],{art}=mod['./Content']
+const cues=new Cues(),track=new Audio(res.oath);track.loop=true;track.volume=.46
+cues.bank=${read('resources/foley.json').toString()}
+const music=(v,volume,voices,effects)=>{
+ cues.configure(v,voices,effects)
+ track.volume=volume
+ if(v&&volume>0){if(track.paused)track.play().catch(()=>{})}else if(!track.paused)track.pause()
+}
+let store;try{store=localStorage}catch{store={getItem:()=>null,setItem:()=>{throw Error()}}}
+const g=new Game(store,cues.play,music),paint=new Paint(ctx,g,images)
+const {fitWindow,pointAt,webInsets}=mod['./Viewport']
+function layout(){
+ const vv=window.visualViewport,w=Math.round(vv?.width||innerWidth),h=Math.round(vv?.height||innerHeight)
+ if(w<=0||h<=0)return
+ const v=fitWindow(w,h,webInsets(w,h),undefined,navigator.maxTouchPoints>0)
+ const d=Math.min(2048/Math.max(w,h),Math.max(1,devicePixelRatio||1))
+ c.style.width=w+'px';c.style.height=h+'px'
+ c.style.left=(vv?.offsetLeft||0)+'px';c.style.top=(vv?.offsetTop||0)+'px'
+ if(c.width!==Math.round(w*d))c.width=Math.round(w*d)
+ if(c.height!==Math.round(h*d))c.height=Math.round(h*d)
+ if(v.portrait&&!g.view.portrait)g.blur()
+ if(v.w!==g.view.w||v.h!==g.view.h||v.x!==g.view.x||v.y!==g.view.y){g.clear();g.controls.length=0}
+ g.view=v
+}
+layout()
+addEventListener('resize',layout)
+addEventListener('pageshow',layout)
+addEventListener('orientationchange',()=>{layout();setTimeout(layout,280);setTimeout(layout,850)})
+window.visualViewport?.addEventListener('resize',layout)
+window.visualViewport?.addEventListener('scroll',layout)
+
+${process.env.GAME_QA?'window.test={g,paint,mod,cues,track};':''}
+Promise.all(art.map(n=>new Promise((ok,no)=>{const i=images[n]=new Image();i.onload=ok;i.onerror=no;i.src=res[n]}))).then(()=>{
+ document.getElementById('wait').remove()
+ let t=performance.now()
+ function frame(now){
+  if(g.view.portrait&&g.screen==='fight')g.blur()
+  g.tick(Math.min(.1,(now-t)/1000));t=now;paint.draw()
+  requestAnimationFrame(frame)
+ }
+ requestAnimationFrame(frame)
+ for(const [event,type] of [['pointerdown','down'],['pointerup','up'],['pointercancel','up'],['pointermove','move']]){
+  c.addEventListener(event,e=>{
+   if(g.view.portrait)return
+   if(type==='down')c.setPointerCapture(e.pointerId)
+   const r=c.getBoundingClientRect(),{x,y}=pointAt(g.view,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)
+   e.preventDefault();g.pointer(type,e.pointerId,x,y)
+   c.style.cursor=g.hit(x,y)?'pointer':'default'
+  })
+ }
+ addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();g.key(e.code||e.key,true,e.repeat)})
+ addEventListener('keyup',e=>g.key(e.code||e.key,false))
+ addEventListener('blur',()=>g.blur())
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)g.blur()})
+ c.addEventListener('contextmenu',e=>e.preventDefault())
+}).catch(()=>{document.getElementById('wait').textContent='资源载入失败，请重新打开完整文件'})
+})();</script></body></html>`)

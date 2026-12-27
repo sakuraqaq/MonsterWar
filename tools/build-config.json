@@ -1,0 +1,26 @@
+{
+  "name": "MonsterWar",
+  "platform": "web-desktop",
+  "buildPath": "project://build",
+  "outputName": "web-desktop",
+  "debug": false,
+  "md5Cache": false,
+  "startScene": "a1958b46-e96e-465e-9ab3-803b8601a8db",
+  "scenes": [
+    {
+      "url": "db://assets/Main.scene",
+      "uuid": "a1958b46-e96e-465e-9ab3-803b8601a8db"
+    }
+  ],
+  "packages": {
+    "web-desktop": {
+      "designResolution": {
+        "width": 1280,
+        "height": 720
+      },
+      "embedWebDebugger": false,
+      "exactFitScreen": true
+    }
+  },
+  "exactFitScreen": true
+}

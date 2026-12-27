@@ -1,0 +1,9 @@
+{
+  "name": "MonsterWar",
+  "uuid": "4cfb2022-d425-4efe-a63d-eed462fccb39",
+  "creator": {
+    "version": "3.8.8"
+  },
+  "version": "2.2.1",
+  "private": true
+}

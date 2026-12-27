@@ -1,0 +1,1080 @@
+import {beastBones} from './Beasts';
+import {modeFor,moveOf,windTime,reach} from './Tactics';
+import {cooldown} from './Content';
+import {battleZoom,heroScale,strideLength,bowRelease,volleyRelease,volleyStep} from './Tracks';
+import { course, Save, heroes, stats, clamp, enemyName, regionId, colors, W, ClassDef } from './Content';
+export type Command = 'left' | 'right' | 'jump' | 'atk' | 'q' | 'e' | 'r' | 't' | 'y' | 'dash';
+export type Input = Partial<Record<Command, boolean>>;
+export type Effect = {
+    channel:number;
+    kind: string;
+    x: number;
+    y: number;
+    r: number;
+    color: string;
+    life: number;
+    dur: number;
+    dx: number;
+    dy: number;
+    label: string;
+};
+type Foe = {
+    id: number;
+    x: number;
+    y: number;
+    hp: number;
+    max: number;
+    height: number;
+    deck: number;
+    mode: string;
+    boss: boolean;
+    face: number;
+    cd: number;
+    stun: number;
+    flash: number;
+    wind: number;
+    aim: number;
+    move: number;
+    pattern: number;
+    age: number;
+    anim: number;
+    death: number;
+    burn: number; mark:number; launch:number; gait:number; pace:number;
+};
+type Shot = { channel: number;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    r: number;
+    damage: number;
+    owner: boolean;
+    color: string;
+    time: number;
+    kind: string;
+    pierce: boolean;
+    hits: Set<Foe>;
+};
+type Hazard = { channel: number; y:number;
+    x: number;
+    r: number;
+    dur: number;
+    left: number;
+    kind: string;
+    damage: number;
+};
+type Event = {
+    time: number;
+    run: () => void;
+};
+export class Battle {
+    map: ReturnType<typeof course>;
+    cfg: ClassDef;
+    st: ReturnType<typeof stats>;
+    x = 165;
+    y = 530;
+    vx = 0;
+    vy = 0;
+    ground = 0;
+    face = 1;
+    cam = 0;
+    jumps = 0;
+    coyote = .1;
+    buffer = 0;
+    run = 0;
+    stride = 0;
+    // Scale offsets on the combatant. World travel, reach, damage and hit boxes
+    // stay independent of the silhouette.
+    get stature(){return heroScale[this.save.hero]}
+    private stepAt = -1;
+    private leftFoot = false;
+    private voiceAt = -1;
+    private voiceAlt = false;
+    private hitAt = -1;
+    private lastVent = -1;
+    private step() {
+        if (this.time < this.stepAt) return;
+        this.stepAt = this.time + .105;
+        this.sfx('step' + this.region + (this.leftFoot ? 'a' : 'b'));
+        this.leftFoot = !this.leftFoot;
+        if ([0,1,2,3,6,7].includes(this.save.hero)) this.sfx('mail');
+    }
+    private speak(skill = -1){
+        if (skill < 0 && this.time < this.voiceAt) return;
+        const take = skill >= 0 ? skill+2 : (this.voiceAlt ? 0 : 1);
+        if (skill < 0) this.voiceAlt = !this.voiceAlt;
+        this.voiceAt = this.time + (skill < 0 ? 3.25 : 2.55);
+        const line='v'+this.save.hero+'_'+take;
+        if (skill>=0) this.sfx(line);
+        else {
+            // Let a skill pressed on the same swing replace the ordinary call.
+            const request=this.voiceAt;
+            this.after(.096,()=>{ if(this.voiceAt===request) this.sfx(line); });
+        }
+    }
+    time = 0;
+    hp = 0;
+    guard = 0;
+    inv = 0;
+    hurt = 0;
+    dash = 0;
+    cool = [0,0,0,0,0,0];
+    room=0; reflect=0; snare=0; landing=0;
+    combo=0; chainTime=0; dodgeReward=0; castUntil=0;
+    pending=-1; bufferedUntil=0;
+    get training(){return this.practice!==0}
+    rank(i:number){return this.training?3:this.save.skills[this.save.hero][i]}
+    get ready(){return this.map.seals.every(s=>s.clear)}
+    get barrier(){return this.map.seals[this.room]}
+    attack = 0;
+    bowLock = 0;
+    poseStart = -10;
+    poseDuration = .48;
+    lastPose: 'attack'|'skill1'|'skill2'|'skill3'|'skill4'|'skill5' = 'attack';
+    swing = 0;
+    chain = 0;
+    buff = 0;
+    rage = false;
+    spin = 0;
+    mobs: Foe[] = [];
+    shots: Shot[] = [];
+    fx: Effect[] = [];
+    hazards: Hazard[] = [];
+    queue: Event[] = [];
+    camY = 0;
+    impact = 0;
+    stars = 0;
+    coins = 0;
+    xp = 0;
+    kills = 0;
+    falls = 0;
+    lit = false;
+    shake = 0;
+    slow = 0;
+    banner = '';
+    labelTime = 0;
+    finished = 0;
+    resultDelay = 0;
+    boss: Foe | null = null;
+    region = 0;
+    damageTaken = 0;
+    constructor(public save: Save, public stage: number, public sfx: (type: string) => void, public practice=0) {
+        this.map = course(stage,practice);
+        this.region = regionId(stage);
+        this.st = stats(save);
+        this.cfg = heroes[save.hero];
+        this.x = this.map.arena ? 255 : 165;
+        this.hp = this.st.hp;
+        this.y = this.map.decks[0].y;
+        for (const sp of this.map.spawns) {
+            const { id, at, deck } = sp, boss = id >= 66;
+            const mode = modeFor(id);
+            const max = practice?999999:boss ? [5550, 8460, 12800, 14800][this.region] : Math.round((102 + this.region * 62 + stage * 7) * (1 + (id % 5) * .09));
+            const height = boss ? [255, 251, 285, 260][this.region] : id === 12 ? 76 : 95 + (id % 4) * 11;
+            const f: Foe = { id, boss, mode, x: at, y: this.map.decks[deck].y, hp: max, max, height, deck, face: at<this.x?1:-1, cd: boss ? 1.4 : .65 + (id % 5) * .12, stun: 0, flash: 0, wind: 0, aim: 0, move: 0, pattern: 0, age: id, anim: 0, death: 0, burn: 0,mark:0,launch:0,gait:0,pace:0 };
+            if(!practice&&this.map.seals.length&&this.map.seals[this.map.seals.length-1].room===deck&&at>this.map.length-240){
+                f.max=f.hp=Math.round(max*1.65);f.height*=1.16
+            }
+            this.mobs.push(f);
+            if (boss)
+                this.boss = f;
+        }
+        if (this.boss&&!practice)
+            this.announce(['跳起避开蛛网，注意幼体', '晶刺会沿地面蔓延', '保持移动，避开追踪火柱', '当心连续两次跃击'][this.region]);
+    }
+    announce(s: string) { this.banner = s; this.labelTime = 1.65; }
+    // Store the origin at scheduling time. A second cast can overlap the first.
+    private channel=-1;
+    private withSource(channel:number,run:()=>void) {
+        const previous=this.channel;
+        this.channel=channel;
+        try { run() } finally { this.channel=previous }
+    }
+    after(t:number,run:()=>void) {
+        const channel=this.channel;
+        this.queue.push({time:this.time+t,run:()=>this.withSource(channel,run)});
+    }
+    effect(kind: string, x: number, y: number, r: number, color: string, dur = .35, dx = 0, dy = 0, label = '') {
+        this.fx.push({ channel:this.channel, kind, x, y, r, color, dur, life: dur, dx, dy, label });
+    }
+    sparks(x: number, y: number, color: string, n = 8) {
+        for (let i = 0; i < n; i++) {
+            const a = Math.random() * 6.283, v = 70 + Math.random() * 220;
+            this.effect('spark', x, y, 2 + Math.random() * 3, color, .17 + Math.random() * .22, Math.cos(a) * v, Math.sin(a) * v);
+        }
+    }
+    text(x: number, y: number, s: string, color = '#fff3d3', size = 23) {
+        this.effect('text', x, y, size, color, .68, Math.random() * 44 - 22, -88, s);
+    }
+    heal(n: number) {
+        n = Math.min(Math.round(n), this.st.hp - this.hp);
+        if (n <= 0)
+            return;
+        this.hp += n;
+        this.text(this.x, this.y - 142*this.stature, '+' + n, '#91ffab');
+    }
+    hurtHero(n: number, force = false) {
+        if(!force && this.dash>0 && this.dodgeReward<=0) {
+            this.dodgeReward=.75;this.attack=0;this.cool[5]=.45;
+            this.text(this.x,this.y-167*this.stature,'精准闪避  ·  反击','#76ffe0',20);
+            this.sfx('block');
+        }
+        if ((this.inv > 0 && !force) || this.finished)
+            return;
+        const absorb = force ? 0 : Math.min(this.guard, n);
+        this.guard -= absorb;
+        n -= absorb;
+        this.hp = Math.max(this.training?1:0, this.hp - n);
+        if(n>0)this.combo=0;
+        this.damageTaken += n;
+        this.inv = .79;
+        this.hurt = .17;
+        if(this.channel>=112)this.effect('signature',this.x,this.y-71*this.stature,67,'#ffc6a3',.35,this.channel,-this.face);
+        this.shake = 5;
+        this.sfx(force ? 'fall' : n ? 'hurt' : 'block');
+        this.text(this.x, this.y - 143*this.stature, n ? '-' + n : '格挡', n ? '#ff9b86' : '#aeeaff', 27);
+        if (this.hp <= 0)
+            this.finish(false);
+    }
+    hit(m: Foe, mult: number, stun = 0, fire = false) {
+        if (!this.active(m)||m.hp <= 0 || this.finished)
+            return;
+        if(m.wind>0&&moveOf(m.id)[1]==='guard')mult*=.28;
+        if(m.mark>0)mult*=1.4;
+        if(this.dodgeReward>0&&mult>.5){mult*=2.25;this.dodgeReward=0}
+        if(mult>.35){this.combo=this.chainTime>0?this.combo+1:1;this.chainTime=2}
+        const crit = Math.random() < .13, n = Math.round(this.st.atk * mult * (crit ? 1.65 : 1));
+        m.hp = Math.max(this.training?1:0, m.hp - n);
+        m.flash = .115;
+        m.stun = Math.max(m.stun, m.boss ? 0 : stun);
+        if (fire)
+            m.burn = 2;
+        if (m.boss && m.hp < m.max * .48 && m.hp + n >= m.max * .48 && m.hp > 0) {
+            this.announce('首领狂暴  ·  攻势加快');
+            this.sfx('rage');
+            this.effect('burst', m.x, m.y - 110, 175, '#ff6541', .45);
+        }
+        if (this.buff > 0 && this.rage)
+            this.heal(n * .16);
+        this.text(m.x + Math.random() * 48 - 24, m.y - m.height * .75, (crit ? '暴击 ' : '') + n, crit ? '#ffdf75' : '#fffbea', crit ? 31 : 23);
+        this.sparks(m.x, m.y - m.height * .47, this.cfg.tint);
+        if (mult > .4) {
+            const heavy = crit || mult > 1.35;
+            if (this.time >= this.hitAt) {
+                this.hitAt = this.time + .056;
+                const h=this.save.hero;
+                const contact = h===5?'frostHit':h===4?'arrowHit':h===11?'flameHit':h>=9||h===3?'arcHit':
+                    h===2||h===7?'crush':h>=6?'stab':'steelHit';
+                this.sfx(contact);
+                if (heavy) this.sfx(crit?'critical':'weight');
+                if (this.cfg.range<300 || crit) this.shake=Math.max(this.shake,crit?4.6:heavy?3:1.65);
+            }
+            if(this.channel>=0&&this.channel<60)
+                this.effect('signature',m.x,m.y-m.height*.48,heavy?83:57,this.cfg.tint,.37,this.channel,Math.sign(m.x-this.x)||this.face);
+            else this.effect('contact', m.x, m.y - m.height * .46, heavy ? 85 : 48, this.cfg.tint, heavy ? .26 : .195, this.face, heavy ? 1 : 0);
+            if (heavy && this.impact <= 0)
+                this.impact = .045;
+        }
+        if (mult > 1.7)
+            this.shake = Math.max(this.shake,4);
+        if (m.hp === 0) {
+            m.death = .48;
+            this.kills++;
+            this.coins += m.boss ? 80 : 6;
+            this.xp += m.boss ? 135 : 16;
+            this.effect('burst', m.x, m.y - m.height / 2, m.boss ? 200 : 75, '#ffe9af', .46);
+            this.sparks(m.x, m.y - 55, '#ffd172', 20);
+            this.sfx(m.boss?'bossDown':'kill');
+            if (m.boss) {
+                this.slow = .13;
+                this.stars = 1 + (this.hp >= this.st.hp * .5 ? 1 : 0) + (this.time < 60 ? 1 : 0);
+                this.finish(true);
+            }
+        }
+    }
+    finish(ok: boolean) {
+        if (this.finished)
+            return;
+        this.finished = ok ? 1 : -1;
+        this.resultDelay = .8;
+        if (ok) {
+            this.coins += 35 + this.stars * 12;
+            this.xp += 38 + this.stars * 6;
+        }
+    }
+    near(max: number) {
+        return this.mobs.filter(m => this.active(m)&&m.hp > 0 && Math.hypot(m.x - this.x, (m.y - m.height * .4 - this.y + 65) * .78) < max + (m.boss ? 86 : 0)).sort((a, b) => Math.abs(a.x - this.x) - Math.abs(b.x - this.x));
+    }
+    shoot(x: number, y: number, angle: number, speed: number, damage: number, color: string, kind: string, r = 10, owner = true, pierce = false) {
+        this.shots.push({ channel:this.channel,x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, damage, r, color, kind, owner, pierce, time: owner ? 1.14 : 3.5, hits: new Set() });
+    }
+    fire(kind: string, dmg: number, angle = 0, color = this.cfg.tint, r = 12, pierce = false) {
+        const m = this.near(670)[0], arrow=kind==='arrow'||kind==='ice';
+        if(arrow && m)this.face=Math.sign(m.x-this.x)||this.face;
+        const lead=arrow?Math.min(54*this.stature,m?Math.abs(m.x-this.x)*.43:Infinity):15*this.stature;
+        const x = this.x + this.face * lead, y = this.y - (arrow?113:75)*this.stature;
+        const a = m ? Math.atan2(m.y - m.height * .46 - y, m.x - x) : this.face === 1 ? 0 : Math.PI;
+        this.shoot(x, y, a + angle, kind === 'fire' ? 650 : arrow ? 1120 : 895, dmg, color, kind, r, true, pierce);
+    }
+    normal(manual: boolean) {
+        if (this.time<this.castUntil || this.attack > 0 || this.dash > 0 || this.bowLock>this.time)
+            return;
+        const cfg = this.cfg, targets = this.near(cfg.range), m = targets[0];
+        if (!m && !manual)
+            return;
+        if (m)
+            this.face = Math.sign(m.x - this.x) || 1;
+        this.attack = cfg.interval * (this.buff > 0 ? .6 : 1);
+        this.swing = .31;
+        {
+            this.poseStart = this.time;
+            this.lastPose = 'attack';
+            this.poseDuration = [4,5].includes(this.save.hero)?this.attack:Math.min(.51,this.attack);
+        }
+        this.chain = this.chainTime<=0?1:(this.chain + 1) % 3;
+        const facing = this.face, chain = this.chain;
+        const bow=[4,5].includes(this.save.hero);
+        this.speak();
+        if (bow) {
+            this.bowLock=this.time+this.attack*.71;
+            this.sfx('draw');
+        } else {
+            const id=this.save.hero;
+            this.sfx(id>=9?'orb':id===2||id===7?'cleave':id>=6?'thrust':'slash'+this.chain);
+        }
+        const start=this.poseStart;
+        this.after(bow?this.attack*bowRelease:this.poseDuration*(this.save.hero===2?.39:.35), () => {
+            if(start!==this.poseStart||this.dash>0||this.lastPose!=='attack')return;
+            if (bow) this.sfx('loose');
+            if (cfg.range > 300)
+                this.fire(bow?'arrow':'orb',bow?(this.save.hero===4?2.08:1.83):1);
+            else {
+                const big = chain === 0;
+                const thrust = [6, 8].includes(this.save.hero);
+                this.effect(thrust ? 'thrust' : 'arc', this.x + facing * 17, this.y - 73*this.stature, thrust ? 206 : big ? 144 : 121, cfg.tint, .28, facing, chain === 2 ? -1 : 1);
+                for (const f of this.near(cfg.range + 24))
+                    if ((f.x - this.x) * facing >= -48 || big || f === m)
+                        this.hit(f, big ? 1.45 : 1);
+            }
+        });
+    }
+    skill(index:number) {
+        this.withSource(this.save.hero*5+index,()=>this.castSkill(index));
+    }
+    private castSkill(index: number) {
+        if(!this.rank(index)){this.announce('尚未习得  ·  营地按 H 学习');return}
+        if(this.cool[index]>0||this.finished)return;
+        if(this.time<this.castUntil||this.dash>0){
+            this.pending=index;this.bufferedUntil=this.time+.52;return;
+        }
+        const [title, , , kind] = this.cfg.skills[index], c = this.cfg.tint;
+        this.cool[index]=this.training?1.25:cooldown(this.save.hero,index,this.rank(index));
+        this.pending=-1;
+        this.swing = .32;
+        this.lastPose = (['skill1','skill2','skill3','skill4','skill5'] as const)[index];
+        this.poseStart = this.time;
+        this.poseDuration = [.74,.95,.68,.79,1.06][index];
+        if(index<2){this.speak(index);this.sfx('cast_'+kind)}
+        else {this.speak();this.sfx('cast_'+this.cfg.skills[index===3?1:0][3])}
+        this.sparks(this.x, this.y - 65*this.stature, c, 18);
+        const list = this.near(680), m = list[0];
+        if (m)
+            this.face = Math.sign(m.x - this.x) || 1;
+        const x = this.x, y = this.y - 66*this.stature;
+        this.text(x, y - 91*this.stature, title, '#fff3be', 21);
+        if (['guard', 'ward', 'heal', 'rage', 'wind'].includes(kind))
+            this.effect('aura', x, this.y, 83, kind === 'heal' ? '#a8ffcc' : c, .81);
+        if (kind === 'quake' || kind === 'cut')
+            this.effect('arc', x, y, 167, c, .37, this.face, 1);
+        if([4,5].includes(this.save.hero))this.bowLock=this.time+this.poseDuration;
+        const cast=(kind==='volley'?volleyRelease:kind==='ice'||([4,5].includes(this.save.hero)&&index>=2)?bowRelease:.355)*this.poseDuration;
+        this.castUntil=this.time+cast+.048;
+        const start=this.poseStart;
+        this.after(cast, () => {
+            if(this.poseStart!==start)return;
+            if(index>=2){this.technique(kind,index);return}
+            const area = (radius: number, mul: number, stun = 0) => {
+                this.effect('field',this.x,this.y-60,radius,c,.38,this.channel,this.face);
+                for (const f of this.near(radius))
+                    this.hit(f, mul, stun);
+            };
+            const shield = (p: number) => { this.guard = Math.max(this.guard, Math.round(this.st.hp * p)); this.effect('burst', x, y, 92, '#9adeff'); };
+            const rain = (color: string, n: number, mul: number) => {
+                const ax = m ? m.x : x + 190 * this.face;
+                for (let i = 0; i < n; i++)
+                    this.after(.17 * i, () => {
+                        const t = this.near(720)[0], px = t ? t.x : ax, py = t ? t.y : this.y;
+                        if (i < 4) this.sfx(kind==='meteor'?'flameHit':kind==='blizzard'?'frostHit':'arcHit');
+                        this.effect(kind, px + Math.random() * 70 - 35, py, 100, color, .42, Math.random() > .5 ? 1 : -1);
+                        for (const f of this.mobs)
+                            if (Math.abs(f.x - px) < 170)
+                                this.hit(f, mul, kind === 'blizzard' ? .75 : 0, kind === 'meteor');
+                    });
+            };
+            switch (kind) {
+                case 'cut':
+                case 'pierce':
+                case 'lance':
+                    this.fire('blade', kind === 'lance' ? 5.2 : 3.5, 0, c, 45, true);
+                    break;
+                case 'guard':
+                    shield(.24);
+                    area(275, 2.8, .9);
+                    break;
+                case 'holy':
+                    this.heal(this.st.hp * .11);
+                    rain('#ffed98', 3, 1.1);
+                    break;
+                case 'ward':
+                    this.heal(this.st.hp * .26);
+                    this.inv = 2.8;
+                    shield(.14);
+                    break;
+                case 'quake':
+                    area(335, 3.7, 1.5);
+                    this.shake = 9;
+                    break;
+                case 'rage':
+                case 'wind':
+                    this.buff = 4.6;
+                    this.rage = kind === 'rage';
+                    this.inv = .9;
+                    break;
+                case 'crystal':
+                case 'breath':
+                    for (let a = -2; a <= 2; a++)
+                        this.fire(kind, kind === 'breath' ? 1.33 : 1.14, a * .095, c, 18, true);
+                    break;
+                case 'volley':
+                    for (let i = 0; i < 5; i++)
+                        this.after(.74*volleyStep*i, () => { this.sfx('loose'); this.fire('arrow', .95, 0, c, 10); });
+                    break;
+                case 'ice':
+                    this.sfx('loose');
+                    this.fire('ice', 3.7, 0, c, 23, true);
+                    break;
+                case 'storm':
+                    rain(c, 7, .89);
+                    break;
+                case 'blizzard':
+                    rain(c, 8, .76);
+                    break;
+                case 'spin':
+                case 'flurry':
+                    this.spin = 1.05;
+                    for (let i = 0; i < 5; i++)
+                        this.after(i * .19, () => { this.sfx(kind==='spin'?'slash1':'thrust');this.effect('arc', this.x, this.y - 70*this.stature, 176, c, .25, i % 2 ? 1 : -1, 1); area(kind === 'spin' ? 248 : 310, 1.15, .3); });
+                    break;
+                case 'bolt':
+                    for (const t of list) {
+                        this.effect('bolt', t.x, t.y, 140, c);
+                        this.hit(t, 3.6, 1);
+                    }
+                    if (!m)
+                        this.effect('bolt', x + this.face * 200, this.y, 100, c);
+                    break;
+                case 'nova':
+                    shield(.23);
+                    area(690, 3.8, .8);
+                    break;
+                case 'heal':
+                    this.heal(this.st.hp * .36);
+                    shield(.18);
+                    break;
+                case 'fire':
+                    this.fire('fire', 3.75, 0, c, 25);
+                    break;
+                case 'meteor':
+                    rain(c, 5, 1.4);
+                    break;
+            }
+        });
+    }
+    private technique(kind:string,index:number) {
+        const c=this.cfg.tint, dir=this.face, x=this.x, y=this.y-62;
+        const current=(r=700)=>this.near(r).filter(f=>this.active(f));
+        const first=current()[0], target=first?first.x:x+dir*170;
+        const strike=(f:Foe,mult:number,stun=0,flame=false)=>this.hit(f,mult,stun,flame);
+        const series=(count:number,step:number,call:(i:number)=>void)=>{
+            for(let j=0;j<count;j++) this.after(j*step,()=>{if(!this.finished)call(j)});
+        };
+        const pulse=(xx:number,yy:number,r:number,power:number,fx='burst',stun=0,burn=false)=>{
+            if(fx==='burst'||fx==='eruption')this.effect('field',xx,yy,r,c,.4,this.channel,dir);
+            else this.effect(fx,xx,yy,r,c,.4,dir,1);
+            for(const f of current(950)) if(Math.hypot(xx-f.x,yy-(f.y-f.height*.5))<r+(f.boss?88:25))strike(f,power,stun,burn);
+        };
+        const shift=(dist:number)=>{
+            const deck=this.map.decks[this.ground];
+            this.effect('rush',x,y,160,c,.35,dir);
+            const to=this.x+dist*dir;
+            this.x=deck?clamp(to,deck.x+24,deck.x+deck.w-24):clamp(to,38,this.map.length-38);
+            if(!this.training&&this.barrier&&!this.barrier.clear)this.x=Math.min(this.x,this.barrier.end-35);
+            this.inv=Math.max(this.inv,.48);
+            this.vx=0;
+        };
+        const pull=(f:Foe,to:number,frac=1)=>{
+            if(f.boss)return;
+            const d=this.map.decks[f.deck];
+            f.x=clamp(f.x+(to-f.x)*frac,d.x+35,d.x+d.w-35);
+            f.move=0;
+        };
+        const rise=(force:number)=>{
+            this.ground=-1;this.vy=-force;this.jumps=1;this.inv=Math.max(this.inv,.34);
+            for(const f of current(218)){
+                if(!f.boss)f.launch=.63;
+                strike(f,3.15,.68);
+            }
+            this.effect('arc',x,y,175,c,.32,dir,-1);
+        };
+        const bolt=(f:Foe,mult:number)=>{
+            this.effect('bolt',f.x,f.y,99,c,.32);
+            strike(f,mult,.26);
+        };
+        const flash=(count:number,step:number,fx:string,mul:number,r:number)=>{
+            series(count,step,j=>{
+                const f=current()[0];
+                const px=f?f.x:x+dir*120, py=f?f.y-f.height*.5:y;
+                this.effect(fx,px+(j%2?42:-42),py,r,c,.24,j%2?1:-1,1);
+                pulse(px,py,r*.77,mul,'burst',.12);
+            });
+        };
+        this.sfx(['slash2','cast_holy','cleave','cast_crystal','loose','cast_ice','thrust','cast_breath','cast_flurry','cast_bolt','cast_heal','cast_fire'][this.save.hero]);
+        switch(kind){
+            case 'lift': rise(465);break;
+            case 'blink': shift(Math.min(205,Math.abs(target-x)+55));pulse((this.x+x)*.5,y,210,3.6,'arc',.36);break;
+            case 'waltz':series(7,.13,j=>{
+                this.effect('arc',this.x,this.y-65,211,c,.27,j%2?-1:1,j%2?-1:1);
+                pulse(this.x,this.y-65,224,j===6?2.35:.99,'burst',.15);
+            });break;
+            case 'disc':this.fire('blade',2.1,0,c,33,true);
+                this.after(.46,()=>this.shoot(x+dir*408,y,dir>0?Math.PI:0,865,2.1,c,'blade',33,true,true));break;
+            case 'cleanse':this.snare=0;this.heal(this.st.hp*.17);
+                for(const f of current(282))pull(f,f.x+Math.sign(f.x-x)*106);
+                pulse(x,y,318,2.65,'burst',.85);break;
+            case 'judge':series(3,.27,j=>{
+                const f=current()[0];if(!f)return;
+                bolt(f,2.15+(j===2?3.6*(1-f.hp/f.max):0));
+                this.effect('holy',f.x,f.y,142,c,.44);
+            });break;
+            case 'scythe':this.effect('arc',x,y,226,c,.42,dir,-1);
+                for(const f of current(295)){pull(f,x+dir*75);strike(f,2.6,.42);this.heal(this.st.hp*.06)}break;
+            case 'execute':if(first&&Math.abs(first.x-x)<290){
+                strike(first,first.hp<first.max*.32?8.2:3.6,.45);
+                if(!first.hp)this.cool[index]=0;
+            } this.effect('arc',x,y,203,c,.35,dir,1);break;
+            case 'rupture':series(5,.126,j=>pulse(x+dir*(65+j*90),y+47,129,2.8,'eruption',.25,true));break;
+            case 'mirror':this.fire('blade',2.8,0,c,32,true);this.after(.68,()=>pulse(target,y,146,1.9,'eruption'));break;
+            case 'prison':for(const f of current(480))pull(f,target);
+                pulse(target,y,209,3.3,'burst',1.9);break;
+            case 'starfall':for(let j=0;j<4;j++){
+                const a=j*Math.PI*.5+.61;
+                this.shoot(target-Math.cos(a)*305,y-Math.sin(a)*305,a,735,2.3,c,'crystal',22,true,true)
+            }break;
+            case 'retreat':shift(-128);this.vy=-425;this.ground=-1;this.jumps=1;
+                series(3,.104,()=>this.fire('arrow',1.28));break;
+            case 'mark':if(first){first.mark=4;this.effect('seal',first.x,first.y,100,c,.52);strike(first,1.7)}break;
+            case 'hail':series(12,.082,j=>this.shoot(target-90+(j*67)%180,y-375,Math.PI/2,890,1.08,c,'arrow',14,true,true));break;
+            case 'shatter':if(first&&first.stun>0)pulse(first.x,first.y-56,149,3.5,'burst');
+                this.fire('ice',2.9,0,c,18,true);break;
+            case 'lake':series(6,.51,()=>pulse(x,y,242,.71,'burst',.78));break;
+            case 'aurora':this.fire('ice',4.3,0,c,37,true);
+                series(6,.09,j=>pulse(x+dir*(82+99*j),y+50,115,1.7,'eruption',.6));break;
+            case 'vault':rise(680);this.fire('blade',1.7,-dir*.22,c,25,true);break;
+            case 'hook':for(const f of current(430))if((f.x-x)*dir>=0){pull(f,x+dir*82);strike(f,3.24,1.25)}
+                this.effect('thrust',x,y,402,c,.37,dir);break;
+            case 'cavalry':series(6,.145,j=>{this.effect('thrust',this.x,this.y-32-j*11,272,c,.28,dir);this.fire('blade',1.45,0,c,20,true)});break;
+            case 'break':for(const f of current(256))f.mark=3;
+                pulse(x,y,256,2.25,'burst',.62);break;
+            case 'reflect':this.reflect=3.4;this.guard=Math.max(this.guard,Math.round(this.st.hp*.22));break;
+            case 'dragon':shift(Math.min(280,Math.abs(target-x)));pulse(this.x,this.y-60,278,6.1,'burst',.6,true);
+                this.effect('landmark',this.x,this.y,186,c,.54,this.channel,dir,'flame');break;
+            case 'petal':shift(Math.min(225,Math.abs(target-x)+22));
+                if(current(160).length)this.heal(this.st.hp*.09);
+                pulse(this.x,y,172,3,'thrust',.38);break;
+            case 'swallow':rise(550);this.after(.42,()=>{this.vy=848;pulse(this.x,this.y+54,209,2.4,'arc',.42)});break;
+            case 'galaxy':flash(7,.105,'thrust',.9,153);this.after(.78,()=>this.fire('blade',3,0,c,39,true));break;
+            case 'well':series(7,.28,()=>{for(const f of current(516))pull(f,target,.35);pulse(target,y,197,.55,'burst',.11,true)});break;
+            case 'phase':pulse(x,y,152,2.65);shift(221);pulse(this.x,y,177,3.1,'burst',.5);break;
+            case 'tempest':series(7,.2,()=>{const f=current()[0];if(f)bolt(f,1.35)});break;
+            case 'dawn':this.fire('dawn',3.3,0,c,21,true);break;
+            case 'bless':this.rage=false;this.buff=4.5;series(5,.85,()=>{this.heal(this.st.hp*.046);this.effect('aura',this.x,this.y,78,c,.48)});break;
+            case 'sanctuary':series(5,.47,()=>{pulse(this.x,this.y-66,295,1.46,'burst',.2);this.guard=Math.min(Math.round(this.st.hp*.42),this.guard+Math.round(this.st.hp*.06))});break;
+            case 'cinder':for(let i=-1;i<=1;i++)this.fire('breath',1.36,i*.1,c,17);break;
+            case 'ignite':for(const f of current()){const lit=f.burn>0;strike(f,lit?5.9:1.55);f.burn=0;this.effect('landmark',f.x,f.y,lit?131:63,c,.46,this.channel,dir,'flame')}break;
+            case 'phoenix':for(const f of current()){if(f.burn>0)this.heal(this.st.hp*.11);strike(f,6.4,.64,true);this.effect('field',f.x,f.y-50,164,c,.61,this.channel,dir)}
+                this.fire('breath',1.35,0,c,65,true);break;
+        }
+    }
+    press(key: Command) {
+        if (this.finished)
+            return;
+        if (key === 'jump')
+            this.buffer = .14;
+        if (['q','e','r','t','y'].includes(key))this.skill(['q','e','r','t','y'].indexOf(key));
+        if (key === 'atk')
+            this.normal(true);
+        if (key === 'dash' && this.cool[5] <= 0) {
+            this.effect('rush', this.x, this.y - 66*this.stature, 140, this.cfg.tint, .29, this.face);
+            this.cool[5] = 1.8;
+            this.dash=.19;
+            if(this.poseStart+this.poseDuration>this.time){
+                if(this.lastPose!=='attack'&&this.time<this.castUntil-.048)this.cool[Number(this.lastPose.slice(5))-1]=0;
+                this.poseStart=-10;this.bowLock=this.castUntil=0;
+                if(this.lastPose!=='attack')this.attack=0;
+            }
+            this.inv = Math.max(this.inv, .38);
+            this.vy = 0;
+            this.sfx('dash');
+        }
+    }
+    // Platform motion is integrated before hero movement, so passengers keep their footing.
+    physics(dt: number, input: Input) {
+        this.map.decks.forEach((d, i) => {
+            let x = d.x, y = d.y;
+            if (d.type === 'slide')
+                d.x = d.ox + 96 * Math.sin(this.time * 1.7 + d.phase);
+            if (d.type === 'lift')
+                d.y = d.oy + 86 * Math.sin(this.time * 1.88 + d.phase);
+            if (i === this.ground) {
+                this.x += d.x - x;
+                this.y += d.y - y;
+            }
+            if (d.type === 'fragile') {
+                if (d.timer === 0 && i === this.ground) {
+                    d.timer = 3.1;
+                    this.sfx('crack');
+                }
+                else if (d.timer > 0)
+                    d.timer = Math.max(0, d.timer - dt);
+                if (d.timer > 0 && d.timer <= 2 && i === this.ground)
+                    this.ground = -1;
+            }
+        });
+        let dir = Number(!!input.right) - Number(!!input.left);
+        if (dir && this.dash <= 0 && this.bowLock<=this.time&&this.time>=this.castUntil&&this.time-this.poseStart>.185)
+            this.face = dir;
+        else if(!dir&&this.training&&this.dash<=0&&this.time>this.poseStart+this.poseDuration&&Math.abs(this.vx)<18){
+            const target=this.mobs[0];
+            if(target&&Math.abs(target.x-this.x)>18)this.face=Math.sign(target.x-this.x);
+        }
+        this.coyote = this.ground >= 0 ? .115 : this.coyote - dt;
+        if (this.buffer > 0 && (this.jumps < 2 || this.coyote > 0)) {
+            if (this.ground < 0 && this.coyote <= 0 && this.jumps === 0)
+                this.jumps = 1;
+            this.jumps++;
+            this.coyote = 0;
+            this.ground = -1;
+            this.buffer = 0;
+            this.dash = 0;
+            this.vy = this.jumps === 1 ? -824 : -745;
+            this.sfx(this.jumps===1?'jump':'airJump');
+            this.effect('puff', this.x, this.y, 52, '#ddf8ff', .28);
+        }
+        this.buffer -= dt;
+        const speed = this.snare>0?222:this.buff > 0 && !this.rage ? 440 : 346;
+        this.vx += (dir * speed - this.vx) * (1 - Math.exp(-dt * (dir ? 18 : 24)));
+        const startX=this.x;
+        this.x = clamp(this.x + (this.dash > 0 ? this.face * 1040 : this.vx) * dt, 38, this.map.length - 38);
+        if (this.dash > 0 && Math.floor(this.time * 120) % 3 === 0)
+            this.effect('trail', this.x, this.y, 135, this.cfg.tint, .14, this.face);
+        const old = this.y;
+        if (this.dash <= 0)
+            this.vy = Math.min(1180, this.vy + 1780 * dt);
+        this.y += this.vy * dt;
+        // Landing on an enemy restores the aerial jump. Bosses cannot be bounced on.
+        if (!this.map.arena && this.vy > 130) {
+            const foe = this.mobs.find(m => m.hp > 0 && Math.abs(this.x - m.x) < 42 && old <= m.y - m.height * .78 + 2 && this.y >= m.y - m.height * .78);
+            if (foe) {
+                this.y = foe.y - foe.height * .78;
+                this.vy = -558;
+                this.jumps = 1;
+                this.inv = Math.max(this.inv, .32);
+                this.hit(foe, 2.25, .65);
+                this.effect('puff', this.x, this.y, 50, '#ffef92');
+                this.sfx('stomp');
+            }
+        }
+        const fallSpeed = this.vy;
+        let landed = -1;
+        if (this.vy >= 0)
+            for (let i = 0; i < this.map.decks.length; i++) {
+                const d = this.map.decks[i];
+                if (d.timer > 0 && d.timer <= 2)
+                    continue;
+                if (this.x < d.x - 9 || this.x > d.x + d.w + 9)
+                    continue;
+                if (old <= d.y + 2 && this.y >= d.y) {
+                    landed = i;
+                    this.y = d.y;
+                    this.vy = 0;
+                }
+            }
+        if (landed >= 0) {
+            if (this.ground < 0) {
+                this.effect('puff', this.x, this.y, 37, '#ffe4bc', .19);
+                this.landing=Math.min(1,fallSpeed/760);
+                this.sfx(fallSpeed>645?'landHeavy':'land');
+                this.sfx('step'+this.region+(this.leftFoot?'a':'b'));
+                this.leftFoot=!this.leftFoot;
+                this.stepAt=this.time+.14;
+            }
+            this.jumps = 0;
+        }
+        this.ground = landed;
+        this.run += (Math.abs(this.vx) / 346 - this.run) * (1 - Math.exp(-dt * 14));
+        if (this.ground>=0 && this.dash<=0) {
+            const before=this.stride;
+            this.stride += (this.x-startX)*this.face*(2*Math.PI)/(battleZoom*this.stature*strideLength);
+            // Foot strikes occur at zero and half phase, even when backpedalling.
+            if (Math.abs(this.x-startX)>dt*40 && (Math.floor(before/Math.PI)!==Math.floor(this.stride/Math.PI) ||
+                this.run<.17 && Math.abs(dir)>0)) this.step();
+            this.stride=(this.stride+Math.PI*2)%(Math.PI*2);
+        }
+        if (this.y > 850) {
+            this.falls++;
+            this.hurtHero(Math.round(this.st.hp * .105), true);
+            this.x = this.lit ? this.map.checkpoint : 165;
+            this.y = this.lit ? this.map.checkY : this.map.decks[0].y;
+            this.vx = this.vy = this.dash = 0;
+            this.inv = 2;
+            this.jumps = 0;
+            this.ground = this.map.decks.findIndex(d => this.x >= d.x && this.x <= d.x + d.w);
+            this.cam = clamp(this.x - 365, 0, this.map.length - W);
+            this.announce(this.lit ? '已返回检查点' : '已返回起点');
+        }
+        this.camY += (clamp(254 - this.y, 0, 438) - this.camY) * (1 - Math.exp(-dt * 8));
+        this.cam += (clamp(this.x - 388, 0, this.map.length - W) - this.cam) * (1 - Math.exp(-dt * 7.5));
+    }
+    danger(x: number, r: number, dur: number, kind: string, damage: number,y=498) { this.hazards.push({ channel:this.channel,y,x, r, dur, left: dur, kind, damage }); }
+    active(f:Foe) {
+        return this.training || !this.map.seals.length || this.map.seals[this.room]?.room===f.deck;
+    }
+    private muzzle(m:Foe){
+        const joint=beastBones(m.id,{time:m.age,phase:.34,action:'skill1'}).release;
+        const scale=m.height/160;
+        // If the hero has crossed into the sprite, avoid starting a shot behind them.
+        const x=m.x+m.face*Math.min(Math.max(0,-joint.x*scale),Math.abs(this.x-m.x)*.72);
+        return {x,y:m.y+joint.y*scale};
+    }
+    private castEnemy(m:Foe) {
+        const [,kind,n,size,delay]=moveOf(m.id), deck=this.map.decks[m.deck], dx=m.face;
+        const damage=14+this.region*5+(m.id%4)*2, co=colors[this.region];
+        const limit=(x:number)=>clamp(x,deck.x+32,deck.x+deck.w-32);
+        const area=(x:number,r:number,wait:number,k:string)=>this.danger(limit(x),r,wait,k,damage,deck.y);
+        m.cd=1.39+n*delay*.85+(m.mode==='shoot'?.48:0);
+        m.anim=.36;m.pattern++;
+        this.sfx(m.mode==='shoot'||m.mode==='fly'?'venom':m.mode==='bite'?'bite':'rush');
+        const origin=m.x,aim=m.aim;
+        for(let j=0;j<n;j++) this.after(j*delay,()=>{
+            if(!m.hp||m.stun>0||this.finished||!this.active(m))return;
+            const y=m.y-m.height*.49;
+            if(kind==='salvo'||kind==='fan')m.face=Math.sign(this.x-m.x)||m.face;
+            const source=this.muzzle(m),angle=Math.atan2(this.y-62-source.y,this.x-source.x);
+            const fire=(a:number,r=13,speed=292)=>this.shoot(source.x,source.y,a,speed,damage,co,'venom',r,false);
+            if(delay>0)m.anim=.32;
+            switch(kind){
+                case 'fan':fire(angle+size*(j-(n-1)/2));break;
+                case 'ring':fire(size+Math.PI*2*j/n+m.pattern*.38,11,187);break;
+                case 'salvo':fire(angle+size*.32*Math.sin(j*2),12,312);if(m.id===65){fire(angle+size);fire(angle-size)}break;
+                case 'lance':this.shoot(source.x,deck.y-72,dx>0?0:Math.PI,636,damage,co,'wave',size,false);break;
+                case 'wave':for(const k of [0,Math.PI])this.shoot(m.x,deck.y-size,k,335,damage,co,'wave',size,false);break;
+                case 'rush':m.aim=j%2?origin:limit(origin+dx*size);m.face=Math.sign(m.aim-m.x)||dx;m.move=.31;break;
+                case 'pounce':m.aim=j?limit(this.x):aim;m.face=Math.sign(m.aim-m.x)||dx;m.move=.46;area(m.aim,size,.5,m.id===12?'pool':'slam');break;
+                case 'mine':area(aim+(j-(n-1)/2)*size*1.85,size,.79,'spike');break;
+                case 'pool':area(this.x,size,.85,'pool');break;
+                case 'trap':area(aim+(j-(n-1)*.5)*dx*size*1.68,size,.68,'root');break;
+                case 'blink':this.effect('burst',m.x,y,80,co);
+                    m.x=limit((j?this.x:aim)+dx*56);m.face=Math.sign(this.x-m.x)||-dx;area(m.x,size,.46,'slam');break;
+                case 'pulse':area(m.x,size+j*36,.48,'slam');break;
+                case 'drain':case 'echo':case 'guard':{
+                    this.effect('signature',m.x,y,size,'#ff7466',.34,this.channel,m.face);
+                    if(Math.hypot(m.x-this.x,y-this.y+63)<size+20){
+                        if(kind==='drain'&&this.inv<=0){m.hp=Math.min(m.max,m.hp+damage);this.text(m.x,y-66,'+'+damage,'#9bf9af')}
+                        this.hurtHero(damage+4)
+                    }break;
+                }
+            }
+        });
+    }
+    private doors(){
+        const seal=this.map.seals[this.room];
+        if(this.training||!seal)return;
+        if(!seal.clear&&this.mobs.some(f=>f.deck===seal.room&&f.hp>0)){
+            // Block only forward progress, so earlier platforms remain accessible.
+            this.x=Math.min(this.x,seal.end-35);
+            return;
+        }
+        if(!seal.clear){
+            seal.clear=true;this.sfx('checkpoint');
+            this.effect('burst',seal.end-40,this.map.decks[seal.room].y-70,114,'#6df7dd',.52);
+            this.announce(this.room+1===this.map.seals.length?'封印解除   ·   进入光门':'封印解除   ·   继续向右');
+            this.heal(this.st.hp*.09);
+            this.shots=[];this.hazards=[];
+        }
+        if(this.room+1<this.map.seals.length&&this.x>=seal.end){
+            this.room++; this.inv=Math.max(this.inv,.45);
+            const d=this.map.decks[this.map.seals[this.room].room];
+            if(this.y>d.y&&this.y<650){this.y=d.y;this.ground=this.map.seals[this.room].room}
+        }
+    }
+    private enemyStepAt = -1;
+    private enemyStep(m:Foe, dt:number) {
+        // Beasts.ts places the feet on the ground twice in each .72-second cycle.
+        if (Math.floor(m.age/.36)===Math.floor((m.age-dt)/.36) || m.anim>0) return;
+        if (m.boss) { if(m.cd>.45) this.sfx(m.id===66 || m.id===69 ? 'scuttle' : 'bossStep'); return; }
+        if (Math.abs(this.x-m.x)>385 || this.time<this.enemyStepAt) return;
+        this.enemyStepAt=this.time+.22;
+        this.sfx(m.mode==='fly'?'wing':[14,26,34,41,42,54,56].includes(m.id)?'scuttle':'prowl');
+    }
+    bossAI(m: Foe, dt: number) {
+        const dx = this.x - m.x, enraged = m.hp < m.max * .48;
+        if (m.cd <= 0) {
+            const t = m.pattern++ % 3, dmg = 34 + this.region * 11, aim = this.x;
+            m.cd = (enraged ? 1.8 : 2.45) + t * .16;
+            m.anim = .36;
+            this.sfx(t===0?'bossShot':t===1?'warning':'roar');
+            if (t === 0) {
+                const n = (m.id === 66 || m.id === 69) ? 5 : 3, source=this.muzzle(m);
+                for (let i = 0; i < n; i++)
+                    this.shoot(source.x, source.y, Math.atan2(this.y - 68 - source.y, this.x-source.x) + (i - (n - 1) / 2) * .24, 275 + this.region * 37, dmg - 7, colors[this.region], 'venom', 16, false);
+            }
+            else if (t === 1) {
+                const kind = ['web', 'spike', 'flame', 'spike'][this.region];
+                if (this.region === 1) {
+                    const step = aim < m.x ? -145 : 145;
+                    for (let k = 0; k < 6; k++)
+                        this.danger(m.x + step * (k + 1), 74, .72 + .135 * k, kind, dmg + 4);
+                }
+                else if (this.region === 2) {
+                    for (let k = 0; k < 5; k++)
+                        this.after(k * .22, () => this.danger(this.x, 83, .82, kind, dmg + 4));
+                }
+                else
+                    for (let k = -1; k <= 1; k++)
+                        this.danger(aim + k * 240, 85, 1 + .19 * Math.abs(k), kind, dmg + 6);
+                if (enraged)
+                    this.after(.52, () => this.danger(this.x, 76, .86, kind, dmg));
+            }
+            else {
+                const dest = clamp(aim, 125, 1155);
+                this.danger(dest, 164, .96, 'slam', dmg + 10);
+                this.after(.74, () => { m.aim = dest; m.face=Math.sign(dest-m.x)||m.face; m.move = .225; });
+                if (m.id === 69)
+                    this.after(1.42, () => this.danger(this.x, 140, .92, 'slam', dmg + 12));
+                if (m.id !== 66)
+                    this.after(.99, () => { for (const dir of [1, -1])
+                        this.shoot(m.x, 464, dir > 0 ? 0 : Math.PI, 365, dmg, '#ff9368', 'wave', 23, false); });
+            }
+            if (enraged && m.id === 66 && this.mobs.filter(f => !f.boss && f.hp > 0).length < 2)
+                this.mobs.push({ ...m, id: 12, boss: false, height: 68, mode: 'leap', hp: 75, max: 75, cd: .55, anim: 0, move: 0, burn: 0 });
+        }
+        if (m.move > 0) {
+            m.x += (m.aim - m.x) * Math.min(1, dt / m.move);
+            m.move -= dt;
+            m.y = 498 - 96 * Math.sin(Math.PI * clamp(m.move / .225, 0, 1));
+        }
+        else {
+            m.y = 498;
+            if (Math.abs(dx) > 265) {
+                m.x += Math.sign(dx) * dt * (enraged ? 113 : 78);
+                this.enemyStep(m,dt);
+            }
+        }
+
+    }
+    ai(m: Foe, dt: number) {
+        // Track the player between actions. During a committed attack the
+        // displayed line, facing and travelled path share one direction.
+        if(m.hp>0&&m.move<=0&&m.wind<=0&&m.anim<=0&&Math.abs(this.x-m.x)>2)
+            m.face=Math.sign(this.x-m.x);
+        if(!this.active(m))return;
+        if (m.hp <= 0) {
+            m.death -= dt;
+            return;
+        }
+        m.age += dt; m.mark-=dt;
+        m.launch=Math.max(0,m.launch-dt);
+        if(!m.boss&&m.launch>0)m.y=this.map.decks[m.deck].y-141*Math.sin(m.launch/.63*Math.PI);
+        m.pace*=Math.exp(-dt*12);
+        m.cd -= dt;
+        m.flash -= dt;
+        m.stun -= dt;
+        m.anim -= dt;
+        if (m.burn > 0) {
+            const b = m.burn;
+            m.burn -= dt;
+            if (Math.floor(b * 2) > Math.floor(m.burn * 2))
+                this.hit(m, .21);
+        }
+        if(m.stun>0)m.wind=0;
+        if (m.stun > 0 || (!m.boss&&Math.abs(m.x - this.x) > 790) || m.hp <= 0)
+            return;
+        if (m.boss) {
+            const old=m.x;this.bossAI(m, dt);
+            if(Math.abs(m.x-old)>.01){m.gait+=Math.abs(m.x-old)/155;m.pace=1}
+            return;
+        }
+        const d = this.map.decks[m.deck], dx = this.x - m.x, dist = Math.abs(dx), fly = m.mode === 'fly', shoot = m.mode === 'shoot' || fly;
+        const strength = 14 + 4 * this.region + (m.id % 4) * 2;
+        m.y = d.y - (fly ? 100 + Math.sin(m.age * 3) * 32 : 0);
+        if (m.move > 0) {
+            m.x += (m.aim - m.x) * Math.min(1, dt / m.move);
+            m.move -= dt;
+            if(m.move>0&&Math.floor((m.move+dt)*16)!==Math.floor(m.move*16))
+                this.effect('slipstream',m.x,m.y-m.height*.45,m.height*.42,colors[this.region],.19,this.channel,m.face);
+            if(m.move<=0 && m.mode==='leap' && dist<440) this.sfx('pounce');
+            if (m.mode === 'leap')
+                m.y -= 92 * Math.sin(Math.PI * clamp(m.move / .46, 0, 1));
+            if (Math.abs(m.x - this.x) < 68 && Math.abs(this.y - m.y) < 88)
+                this.hurtHero(strength);
+        }
+        else if (m.wind > 0) {
+            m.wind -= dt;
+            if (m.wind <= 0) {
+                this.castEnemy(m);
+            }
+        }
+        else {
+
+            const range=reach(m.id);
+            if (dist < range && m.cd <= 0) {
+                m.wind=windTime(m.id);
+                m.aim = clamp(this.x + m.face * 24, d.x + 34, d.x + d.w - 34);
+            }
+            else if (dist > range * .64) {
+                const before=m.x;
+                m.x = clamp(m.x + Math.sign(dx) * dt * (69 + (m.id % 5) * 13), d.x + 34, d.x + d.w - 34);
+                if(m.x!==before){
+                    m.gait+=Math.abs(m.x-before)/(m.height*.75);
+                    m.pace=Math.min(1,m.pace+dt*32);this.enemyStep(m,dt);
+                }
+            }
+        }
+    }
+    tick(dt: number, input: Input) {
+        // Hit emphasis briefly slows combat only. Jump and platform physics keep real time.
+        const real = dt;
+        if (this.impact > 0) {
+            this.impact -= real;
+            dt *= .29;
+        }
+        if (this.slow > 0) {
+            this.slow -= dt;
+            dt *= .28;
+        }
+        this.time += dt;
+        this.shake = Math.max(0, this.shake - dt * 35);
+        this.labelTime -= dt;
+        this.fx = this.fx.filter(f => (f.life -= dt) > 0);
+        if (this.finished) {
+            this.resultDelay -= dt;
+            this.mobs.forEach(m => m.death -= dt);
+            return;
+        }
+        this.chainTime-=dt; this.dodgeReward-=dt;
+        this.snare-=dt;this.reflect-=dt;this.landing=Math.max(0,this.landing-dt*5.6);
+        if(this.pending>=0&&this.time>=this.castUntil&&this.dash<=0){
+            const i=this.pending;this.pending=-1;if(this.bufferedUntil>=this.time)this.skill(i)
+        }
+        this.attack -= dt;
+        this.inv -= dt;
+        this.hurt -= dt;
+        this.swing -= dt;
+        this.buff -= dt;
+        this.spin -= dt;
+        this.dash -= dt;
+        for (let i = 0; i < 6; i++)
+            this.cool[i] = Math.max(0, this.cool[i] - dt);
+        const due = this.queue.filter(e => e.time <= this.time);
+        this.queue = this.queue.filter(e => e.time > this.time);
+        due.forEach(e => e.run());
+        this.physics(real, input);
+        this.doors();
+        if (this.finished)
+            return;
+        if (input.atk || this.save.auto)
+            this.normal(!!input.atk);
+        this.mobs.forEach(m => this.withSource(m.id+100,()=>this.ai(m, dt)));
+        for (const s of this.shots) {
+            s.time -= dt;
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            if (s.owner) {
+                for (const m of this.mobs) {
+                    if (!this.active(m)||!m.hp || s.hits.has(m) || Math.abs(m.x - s.x) > s.r + (m.boss ? 85 : 35) || s.y < m.y - m.height - s.r || s.y > m.y + s.r)
+                        continue;
+                    s.hits.add(m);
+                    if(s.kind==='dawn')this.heal(this.st.hp*.055);
+                    this.withSource(s.channel,()=>{
+                        this.hit(m, s.damage, s.kind === 'ice' ? 2 : 0, ['fire', 'breath'].includes(s.kind));
+                        if (s.kind === 'fire') {
+                            this.effect('burst', s.x, s.y, 156, s.color);
+                            this.mobs.forEach(f => { if (f !== m && Math.abs(f.x - s.x) < 156)
+                                this.hit(f, 2, 0, true); });
+                        }
+                    });
+                    if (!s.pierce) {
+                        s.time = 0;
+                        break;
+                    }
+                }
+            }
+            else if (Math.abs(s.x - this.x) < s.r + 22 && s.y > this.y - 121 - s.r && s.y < this.y + s.r) {
+                if(this.reflect>0){this.withSource(38,()=>this.fire('blade',3.8,0,'#ffc58b',25,true));this.sfx('block')}
+                else this.withSource(s.channel,()=>this.hurtHero(s.damage));
+                s.time = 0;
+            }
+        }
+        this.shots = this.shots.filter(s => s.time > 0);
+        for (const h of this.hazards) {
+            h.left -= dt;
+            if (h.left <= 0) {
+                this.shake = 7;
+                if(h.channel>=112)this.effect('landmark',h.x,h.y,h.r,'#ffaa69',.55,h.channel,1,h.kind);
+                else this.effect(h.kind === 'web' ? 'web' : 'eruption', h.x, h.y, h.r, h.kind === 'spike' ? '#cdaaff' : h.kind === 'web' ? '#efffff' : '#ff7952', .5);
+                this.sfx('boom');
+                if(Math.abs(h.x-this.x)<h.r && this.y>h.y-(['slam','pool','root'].includes(h.kind)?101:232)&&this.y<h.y+151){
+                    if(this.inv<=0&&['pool','web','root'].includes(h.kind))this.snare=1.6;
+                    this.withSource(h.channel,()=>this.hurtHero(h.damage));
+                }
+            }
+        }
+        this.hazards = this.hazards.filter(h => h.left > 0);
+        for (const x of this.map.vents) {
+            const phase=(this.time+x*.01)%3.2;
+            if (Math.abs(x-this.x)<480 && phase>=2.48 && phase<2.48+dt && this.lastVent<this.time) {
+                this.sfx('vent'); this.lastVent=this.time+.35;
+            }
+            if (phase>2.48 && Math.abs(x-this.x)<41 && this.y>340) this.hurtHero(27);
+        }
+        if (this.map.arena)
+            return;
+        if (!this.lit && this.x >= this.map.checkpoint && this.y < 620) {
+            this.lit = true;
+            this.heal(this.st.hp * .3);
+            this.announce('检查点已点亮');
+            this.sfx('checkpoint');
+        }
+        this.map.loot.forEach(l => {
+            if (l.got || Math.abs(l.x - this.x) > 44 || l.y < this.y - 146 || l.y > this.y + 14)
+                return;
+            l.got = true;
+            this.sparks(l.x, l.y, '#ffe587');
+            if (l.type === 'coin') {
+                this.coins += 2;
+                this.sfx('coin');
+            }
+            else if (l.type === 'star') {
+                this.stars++;
+                this.text(l.x, l.y, '星辉 ' + this.stars + '/3', '#ffdc77');
+                this.sfx('star');
+            }
+            else {
+                this.heal(this.st.hp * .25);
+                this.sfx('heal');
+            }
+        });
+        if ((!this.map.seals.length||this.ready)&&this.x > this.map.gate - 33 && Math.abs(this.y - this.map.endY) < 139)
+            this.finish(true);
+    }
+}

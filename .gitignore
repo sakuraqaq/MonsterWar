@@ -1,0 +1,38 @@
+
+#///////////////////////////
+# Cocos Creator Project
+#///////////////////////////
+
+/library/
+/temp/
+/local/
+/build/
+/profiles/
+/native/engine/android/**/*/assets
+
+#//////////////////////////
+# NPM
+#//////////////////////////
+node_modules/
+
+#//////////////////////////
+# VSCode
+#//////////////////////////
+.vscode/
+
+#//////////////////////////
+# WebStorm
+#//////////////////////////
+.idea/
+
+# Local Creator service data and machine-specific files
+/settings/v2/packages/information.json
+/settings/v2/packages/cocos-service.json
+.DS_Store
+*.log
+.env
+.env.*
+*.pem
+*.p12
+*.key
+/tools/wechat.local.json

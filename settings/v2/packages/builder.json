@@ -1,0 +1,24 @@
+{
+  "__version__": "1.3.9",
+  "common": {
+    "platform": "web-desktop",
+    "startScene": "a1958b46-e96e-465e-9ab3-803b8601a8db",
+    "scenes": [
+      {
+        "url": "db://assets/Main.scene",
+        "uuid": "a1958b46-e96e-465e-9ab3-803b8601a8db"
+      }
+    ]
+  },
+  "web-mobile": {
+    "orientation": "landscape"
+  },
+  "web-desktop": {
+    "designResolution": {
+      "width": 1280,
+      "height": 720
+    },
+    "embedWebDebugger": false,
+    "exactFitScreen": true
+  }
+}
