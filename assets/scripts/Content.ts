@@ -1,5 +1,5 @@
 export const W = 1280, H = 720;
-export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'rig0', 'rig1', 'rig2'];
+export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'rig0', 'rig1', 'rig2', 'town', 'roads', 'gates', 'residents'];
 export const regions = ['幽影森林', '水晶矿脉', '熔核深渊', '遗落巢穴'];
 export const colors = ['#88ffd2', '#c1b1ff', '#ffa36f', '#f2c67e'];
 export const titles = [
@@ -35,16 +35,16 @@ function job(name: string, kind: string, hp: number, atk: number, range: number,
 }
 export const heroes = [
     job('剑士', '近战 · 均衡', 360, 35, 158, .45, '#ba95ff', ['月弧斩', 0, 3.2, 'cut', '挥出一道穿透剑气'], ['守御反击', 1, 7, 'guard', '震晕近敌，获得护盾']),
-    job('圣剑士', '近战 · 守护', 385, 36, 164, .51, '#ffe396', ['圣光裁决', 5, 3.8, 'holy', '召唤圣光，打击并回血'], ['天羽庇护', 6, 8, 'ward', '恢复生命，短暂无敌']),
+    job('圣战士', '近战 · 守护', 385, 36, 164, .51, '#ffe396', ['圣光裁决', 5, 3.8, 'holy', '召唤圣光，打击并回血'], ['天羽庇护', 6, 8, 'ward', '恢复生命，短暂无敌']),
     job('狂战士', '近战 · 吸血', 365, 44, 167, .57, '#ff7853', ['裂地重劈', 10, 3.5, 'quake', '裂地猛击，震晕近敌'], ['血怒', 11, 8, 'rage', '攻速提升，攻击吸血']),
     job('晶剑士', '近战 · 魔剑', 335, 36, 174, .49, '#b38aff', ['晶棱散射', 15, 3.1, 'crystal', '扇形射出五枚碎晶'], ['星芒剑阵', 16, 7.2, 'storm', '召唤持续追击的剑阵']),
     job('弓箭手', '远程 · 速射', 278, 28, 530, .56, '#b5f4a4', ['连珠箭', 20, 3.1, 'volley', '向目标快速连射五箭'], ['疾风步', 21, 7, 'wind', '加速移动并提升攻速']),
     job('寒冰射手', '远程 · 控制', 288, 36, 545, .64, '#87e6ff', ['霜冻箭', 25, 3.4, 'ice', '冰箭穿透并冻结敌人'], ['凛冬风暴', 26, 7, 'blizzard', '降下持续减速的冰雨']),
     job('长枪兵', '近战 · 突刺', 340, 38, 203, .5, '#c9afff', ['破阵枪', 30, 3.1, 'pierce', '贯穿前方的敌人'], ['回旋枪舞', 31, 6.2, 'spin', '连续横扫身边敌人']),
-    job('碎晶龙骑士', '近战 · 重甲', 422, 42, 177, .6, '#ffb16b', ['龙息', 35, 3.7, 'breath', '扇形喷出灼热龙焰'], ['玄甲冲击', 36, 7, 'guard', '爆发重击并获得护盾']),
-    job('银棘枪姬', '近战 · 连击', 315, 32, 199, .39, '#f7dbff', ['银棘乱舞', 40, 3.4, 'flurry', '锁定敌人连续刺击'], ['流星贯日', 41, 6, 'lance', '蓄力长枪横贯战场']),
+    job('龙骑士', '近战 · 重甲', 422, 42, 177, .6, '#ffb16b', ['龙息', 35, 3.7, 'breath', '扇形喷出灼热龙焰'], ['玄甲冲击', 36, 7, 'guard', '爆发重击并获得护盾']),
+    job('枪姬', '近战 · 连击', 315, 32, 199, .39, '#f7dbff', ['银棘乱舞', 40, 3.4, 'flurry', '锁定敌人连续刺击'], ['流星贯日', 41, 6, 'lance', '蓄力长枪横贯战场']),
     job('魔法师', '远程 · 奥术', 265, 40, 477, .57, '#cfa1ff', ['连锁闪电', 45, 3.5, 'bolt', '落雷打击多个目标'], ['奥术结界', 46, 7, 'nova', '冲击全场并吸收伤害']),
-    job('圣光神官', '远程 · 治疗', 296, 33, 463, .5, '#ffe9a4', ['日耀', 50, 3.4, 'holy', '降下圣光并恢复生命'], ['祈愿之翼', 51, 7.5, 'heal', '大幅治疗并召唤圣盾']),
+    job('神官', '远程 · 治疗', 296, 33, 463, .5, '#ffe9a4', ['日耀', 50, 3.4, 'holy', '降下圣光并恢复生命'], ['祈愿之翼', 51, 7.5, 'heal', '大幅治疗并召唤圣盾']),
     job('火焰女巫', '远程 · 爆发', 255, 42, 490, .56, '#ff8378', ['爆裂火球', 55, 3.1, 'fire', '火球爆炸并点燃目标'], ['陨火天降', 56, 7, 'meteor', '陨石轰炸整片区域'])
 ];
 // Additional techniques in key order. The final field describes the actual combat effect.
@@ -76,7 +76,14 @@ export const terrainNames = ['缠根','晶刺','炎雨'];
 export const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 export const clamp = (n: number, l: number, r: number) => Math.max(l, Math.min(r, n));
 export function fresh() {
-    return { hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,1,0,0,0]), stars: range(titles.length).map(() => 0), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
+    return {
+        completed:range(titles.length).map(()=>false),
+        trials:range(12).map(()=>0),practiceWins:range(12).map(()=>range(titles.length).map(()=>false)),
+        roadX:1070,roadY:578,foundGates:range(titles.length).map(()=>false),
+        waypoints:range(9).map(()=>false),
+        relics:range(12).map(()=>false),
+        kits:range(12).map(():number[]=>[]),
+        hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,1,0,0,0]), stars: range(titles.length).map(() => 0), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
 }
 export type Save = ReturnType<typeof fresh>;
 export const needed = (lv: number) => 60 + lv * 24;
@@ -85,7 +92,9 @@ export function stats(save: Save, id = save.hero) {
     let xp = save.xp[id], lv = 1;
     while (lv < 30 && xp >= needed(lv))
         xp -= needed(lv++);
-    return { lv, xp, hp: Math.round(h.hp * (1 + .075 * (lv - 1) + .045 * rank)), atk: Math.round(h.atk * (1 + .09 * (lv - 1) + .085 * rank)), cost: 60 + 45 * rank, rank };
+    const kit=save.kits[id];
+    const life=1+(kit.includes(9)?.14:0)+(resonates(kit,1)?.09:0);
+    return { lv, xp, hp: Math.round(h.hp * life * (1 + .075 * (lv - 1) + .045 * rank)), atk: Math.round(h.atk * (resonates(kit,0)?1.08:1) * (1 + .09 * (lv - 1) + .085 * rank)), cost: 60 + 45 * rank, rank };
 }
 export function points(save:Save){
  return Math.max(0,Math.min(15,2+stats(save).lv)-save.skills[save.hero].reduce((a,b)=>a+b,0))
@@ -314,3 +323,130 @@ export function course(stage:number,practice=0) {
     return {decks,spawns,loot,vents,seals,length,arena,checkpoint:arena?0:decks[cp].x+85,
         checkDeck:cp, checkY:decks[cp].y, endY:decks[last].y,gate:length-108};
 }
+
+// Each province has a fork, a shared traversal skill and two seals on its boss.
+export const paths = [[0,1],[0,2],[1,3],[2,3],[3,4],[3,5],[4,6],[5,6]];
+export const powers = ['踏风','穿晶','坠焰'];
+export const powerUse = ['空中再按 ↑ 使出第三跳','空中 Shift 延长冲刺，击碎晶壁','空中按 ↓ 震击地面，破除焰印'];
+export const vaultNames = ['风铃古树','悬叶廊桥','流萤深井','鸣晶隧道','碎镜阶梯','浮空棱柱','灰烬熔井','炉心回廊','赤铁天台'];
+export const vaultIndex=(i:number)=>regionId(i)*3+i%7;
+export const hasVault=(i:number)=>i>=0&&i<21&&i%7<3;
+export const powerStage=(r:number)=>r*7+3;
+export const hasPower=(s:Save,r:number)=>!!s.completed[powerStage(r)];
+export const vaultReward=(i:number)=>regionId(i)*4+1+i%7;
+export const vaultOpen=(s:Save,i:number)=>hasVault(i)&&canVisit(s,i)&&s.waypoints[vaultIndex(i)]&&hasPower(s,regionId(i));
+export const vaultFoes = [[15,16],[14,20],[22,19],[34,31],[29,36],[33,37],[47,46],[54,62],[51,65]];
+export function canVisit(s:Save,i:number):boolean {
+    if(!Number.isInteger(i)||i<0||i>=titles.length)return false;
+    const c=s.completed;
+    if(c[i]||!i)return true;
+    switch(i%7){
+        case 0: return c[i-1];
+        case 1: return c[i-1];
+        case 2: return c[i-2];
+        case 3: return c[i-1]||c[i-2];
+        case 4: return c[i-1];
+        case 5: return c[i-2];
+        default:return c[i-1]&&c[i-2];
+    }
+}
+export function requirement(i:number){
+    const a=stageCode(i-2), b=stageCode(i-1);
+    return '通关 '+(i%7===6?a+' 和 '+b:i%7===3?a+' 或 '+b:[2,5].includes(i%7)?a:b);
+}
+export function routesFrom(s:Save,i:number){
+    const base=regionId(i)*7;
+    if(i===21)return [];
+    if(i%7===6)return [i+1];
+    const next=paths.filter(p=>p[0]===i%7).map(p=>base+p[1]).filter(n=>canVisit(s,n));
+    if(!next.length)return [base+(i%7===4?5:4)];
+    const freshPaths=next.filter(n=>!s.completed[n]);
+    return freshPaths.length?freshPaths:next;
+}
+export const sigils=['锋刃','圣佑','流风','星术'];
+export const bonds=['攻击力 +8%','生命上限 +9%','闪避冷却缩短 0.3 秒','战技伤害 +12%'];
+export const relics:[string,number,string][]=[
+    ['狼牙坠',11,'第 5 次连击起，伤害提高 15%'],
+    ['古树年轮',51,'每次出战获得生命上限 18% 的护盾'],
+    ['萤羽',22,'精准闪避时回复 5% 生命'],
+    ['夜露',45,'击败敌人，所有战技冷却减少 0.6 秒'],
+    ['碎星棱镜',16,'暴击率提高 7 个百分点'],
+    ['晶脉之心',54,'所有生命回复效果提高 30%'],
+    ['逐光石',27,'闪避冷却缩短 0.35 秒'],
+    ['回响晶簇',48,'战技冷却缩短 10%'],
+    ['斩王之齿',9,'对生命不足 35% 的敌人增伤 25%'],
+    ['炉心勋章',37,'生命上限提高 14%'],
+    ['赤焰靴',59,'坠焰范围扩大，伤害翻倍'],
+    ['日轮残片',56,'战技命中时额外造成 16% 伤害']
+];
+export const capacity=(s:Save)=>s.completed[6]?3:2;
+export const resonates=(kit:number[],column:number)=>kit.filter(id=>id%4===column).length>=2;
+export function grantRoute(s:Save,i:number){
+    s.completed[i]=true;s.foundGates[i]=true;
+    if(i<21&&i%7===0)s.relics[regionId(i)*4]=true;
+    // Compatibility for older saves. Never use this counter for branch access.
+    const first=s.completed.indexOf(false);
+    s.unlocked=first<0?titles.length-1:first;
+}
+export function migrate(data:Partial<Save>):Save {
+    const s={...fresh(),...data};
+    s.completed=range(titles.length).map(i=>Array.isArray(data.completed)
+        ? data.completed[i]===true : i<s.unlocked||s.stars[i]>0);
+    s.practiceWins=range(12).map(j=>range(titles.length).map(i=>data.practiceWins?.[j]?.[i]===true));
+    s.foundGates=range(titles.length).map(i=>s.completed[i]||data.foundGates?.[i]===true);
+    s.relics=range(relics.length).map(i=>data.relics?.[i]===true);
+    s.completed.forEach((done,i)=>{if(done)grantRoute(s,i)});
+    s.kits=range(heroes.length).map(i=>{
+        const kit=data.kits?.[i];
+        return !Array.isArray(kit)?[]:kit.filter((n,j)=>Number.isInteger(n)&&s.relics[n]&&kit.indexOf(n)===j).slice(0,capacity(s));
+    });
+    // Existing players receive warp points for stages they already cleared.
+    s.waypoints=range(9).map(j=>{
+        const i=Math.floor(j/3)*7+j%3;
+        return data.waypoints?.[j]===true||s.relics[vaultReward(i)]||(!data.waypoints&&s.completed[i]);
+    });
+    if(!canVisit(s,s.stage))s.stage=0;
+    return s;
+}
+
+// Optional, hand-built return routes. Each one opens with a physical mastery test.
+const vaultLayouts: Layout[] = [
+    [[720,151,360],[1270,280,340,'slide'],[1770,400,300],[2220,510,1190]],
+    [[745,140,310],[1260,300,285,'fragile'],[1730,230,270,'fragile'],[2210,355,280,'lift'],[2660,465,1240]],
+    [[790,135,290],[1280,475,255,'spring'],[1790,210,310],[2250,325,275,'slide'],[2750,510,1150]],
+    [[960,465,350],[1490,335,345,'lift'],[2050,455,1150]],
+    [[990,420,300],[1490,315,270,'fragile'],[1930,195,260,'fragile'],[2410,345,280,'fragile'],[2850,500,1250]],
+    [[1020,460,300],[1560,300,290,'slide'],[2070,425,290,'lift'],[2570,305,1120]],
+    [[800,540,305,'spring'],[1340,235,355],[1860,360,280,'fragile'],[2350,500,1200]],
+    [[860,520,315],[1340,395,285,'lift'],[1850,270,290,'slide'],[2340,405,255,'fragile'],[2760,480,1180]],
+    [[845,530,290,'fragile'],[1350,425,260,'spring'],[1850,160,285,'fragile'],[2350,300,300,'slide'],[2870,480,1220]]
+];
+export function vaultCourse(stage:number):ReturnType<typeof course>{
+    const r=regionId(stage), id=vaultIndex(stage);
+    const layout:Layout=[[0,[560,510,350][r],r===1?710:625],...vaultLayouts[id]];
+    const decks=layout.map(([x,y,w,type='floor'],j)=>({x,y,w,type,ox:x,oy:y,timer:0,phase:1.7*j}));
+    const last=decks.length-1,d=decks[last],length=d.x+d.w,loot:Loot[]=[];
+    for(let j=1;j<last;j++){
+        const p=decks[j];
+        if(p.type!=='slide'&&p.type!=='lift')
+            loot.push({x:p.x+p.w/2,y:p.y-55,type:'coin',got:false});
+    }
+    const spawns=vaultFoes[id].map((foe,k)=>({id:foe,deck:last,at:d.x+(k?835:410),elite:!!k}));
+    return {decks,spawns,loot,seals:[],vents:[],length,arena:false,
+        checkpoint:d.x+85,checkDeck:last,checkY:d.y,endY:d.y,gate:length-108};
+}
+export const skillTime=(s:Save,i:number,rank:number)=>
+    +(cooldown(s.hero,i,rank)*(s.kits[s.hero].includes(7)?.9:1)).toFixed(1);
+// For the first visit the portal glows at the start. The other eight lie on upper routes.
+export const portals:[number,number,string][]=[
+    [0,318,'起点右侧'],[3,53,'第二座高台左侧'],[6,198,'第二处战场的星辉右侧'],
+    [2,109,'起点右上方的小平台'],[7,110,'旗帜右侧的高台'],[9,109,'第二处战场的左侧高台'],
+    [1,197,'起点上方的星辉右侧'],[9,110,'旗帜右侧的高台'],[9,109,'第二处战场的右侧高台']
+];
+export const awakened=(s:Save)=>sigils.some((_,k)=>resonates(s.kits[s.hero],k));
+export const echoes=[
+    '月弧斩追加一道回声剑气','圣光裁决额外生成护盾','裂地重劈留下余震',
+    '晶棱散射增加两枚外侧碎晶','连珠箭的最后一箭穿透并标记','霜冻箭命中后追加冰雨',
+    '破阵枪附带近身横扫','龙息同时获得玄甲护盾','银棘乱舞追加两次追击',
+    '连锁闪电对最近目标再落一雷','日耀击出第四束圣光','爆裂火球追加一枚余烬'
+];

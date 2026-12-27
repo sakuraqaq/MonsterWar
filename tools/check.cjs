@@ -351,6 +351,7 @@ console.log('12 idle poses: maximum flexion '+upright.toFixed(3)+' degrees. Feet
 for(const training of [false,true]){
  const game=new Game({getItem:()=>null,setItem:noop},noop,noop)
  game.key(training?'KeyG':'Enter',true)
+ if(!training){for(let j=0;j<240;j++)game.tick(1/60);assert.equal(game.world.near?.stage,0);game.key('KeyE',true)}
  const b=game.battle,initial=b.x
  const advance=n=>{for(let i=0;i<n;i++)game.tick(1/60)}
  game.key('ArrowLeft',true);advance(10)
@@ -434,7 +435,7 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
 {
  const {heroScale,heightTier,battleZoom}=require('../assets/scripts/Tracks.ts')
  const {puppet}=require('../assets/scripts/Puppet.ts')
- const groups=[['剑士','狂战士','圣剑士','晶剑士'],['长枪兵','碎晶龙骑士','银棘枪姬','圣光神官'],['弓箭手','寒冰射手'],['魔法师','火焰女巫']]
+ const groups=[['剑士','狂战士','圣战士','晶剑士'],['长枪兵','龙骑士','枪姬','神官'],['弓箭手','寒冰射手'],['魔法师','火焰女巫']]
  let prev=Infinity,runner,arc
  for(const [tier,names] of groups.entries()){
   const heights=[]

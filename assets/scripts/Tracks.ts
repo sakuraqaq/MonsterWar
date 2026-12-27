@@ -1,10 +1,10 @@
 // Local joints use a 160-unit reference rig. Apply one scale at the feet in all
 // full-body views, after solving IK, so bone angles and the bow draw stay intact.
 export const heightTier = [
- '高','高','高','高',             // 剑士、圣剑士、狂战士、晶剑士
+ '高','高','高','高',             // 剑士、圣战士、狂战士、晶剑士
  '中','中',                       // 弓箭手、寒冰射手
- '中高','中高','中高',           // 长枪兵、碎晶龙骑士、银棘枪姬
- '低','中高','低',               // 魔法师、圣光神官、火焰女巫
+ '中高','中高','中高',           // 长枪兵、龙骑士、枪姬
+ '低','中高','低',               // 魔法师、神官、火焰女巫
 ] as const
 const proportions = { 高:1, 中高:.95, 中:.90, 低:.84 }
 export const heroScale = heightTier.map(tier=>proportions[tier])
