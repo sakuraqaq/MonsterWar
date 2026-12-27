@@ -55,10 +55,10 @@ for(const id of Object.keys(trials).map(Number)){
  assert.equal(g.save.trials[id],1)
  const challenge=()=>{key('KeyT');arrive();g.act('trial'+id);key('Enter');arrive();key('KeyE')
     assert.equal(g.battle.stage,i);return g.battle}
- let b=challenge();b.hp=1;b.falls=1;b.finish(id!==7);g.collect()
+ let b=challenge();b.hp=1;b.falls=1;b.captain.hp=0;b.finish(id!==7);g.collect()
  assert.equal(g.save.trials[id],1,'failure '+id)
  g.act('camp')
- b=challenge();b.hp=b.st.hp;b.stars=2;b.kills=12;b.finish(true);g.collect()
+ b=challenge();b.hp=b.st.hp;b.stars=2;b.kills=12;b.captain.hp=0;b.finish(true);g.collect()
  assert.equal(g.save.trials[id],2)
  load();assert.equal(g.save.trials[id],2);assert(!unlockedJob(g.save,id))
  key('KeyT');arrive();assert.equal(g.job,id)
@@ -69,11 +69,11 @@ for(const id of Object.keys(trials).map(Number)){
  console.log(heroes[base].name,'->',heroes[id].name,'Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK')
 }
 newGame()
-g.play();g.battle.finish(true);g.collect()
+g.play();g.battle.captain.hp=0;g.battle.finish(true);g.collect()
 const first=g.battle.xp
-g.play();g.battle.finish(true);g.collect()
+g.play();g.battle.captain.hp=0;g.battle.finish(true);g.collect()
 assert.equal(g.battle.xp+180,first)
-g.act('camp');g.act('hero6');g.play();g.battle.finish(true);g.collect()
+g.act('camp');g.act('hero6');g.play();g.battle.captain.hp=0;g.battle.finish(true);g.collect()
 assert.equal(g.battle.xp,first)
 console.log('First victory bonus per base class only OK')
 const legacy=fresh()

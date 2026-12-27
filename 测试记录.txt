@@ -1,3 +1,16 @@
+PC 2.6.0 装备和史诗讨伐
+
+通过 TypeScript 严格检查和四组 Node 回归测试。Cocos Creator 3.8.8 的 Web Desktop 构建已完成，日志有 Creator 更新检查和资讯获取提示，以及退出时的进程通信消息。
+在独立无头 Chrome 中分别加载实际 Web Desktop 构建和 PC 单文件。新档走到 1-1，入场后记录秘境位置。使用独立的 51 级存档重载，测试装备页、键盘一键穿戴、鼠标卸下、键盘重新穿戴、进入史诗蛛母战及暂停。两种版本均未捕获页面异常。没有改动玩家存档。
+模拟输入跑通 22 个主线及番外副本和 9 个秘境。转职任务的边界条件使用预设结算数据。掉落测试覆盖 12 个职业、7 个等级、4 种来源共 168000 次。另用 10000 个等距数值逐一核对普通和史诗首领的品质分布。16 套防具分别验证了六件战斗效果、混搭及卸下。测试覆盖了 49/50 级门槛、掉落归属、重复结算防护和旧档迁移。
+
+额外的史诗挑战模拟使用 50 级、满技能和 15 阶强化，无遗物，标准模式。按距离移动、施法、自动普攻、跳跃和闪避，8 个转职职业分别与三名首领交手。每种组合一次。全稀有配置胜 21 / 24 场，晶剑士、火焰女巫、寒冰射手未击败熔冠君王。全传奇配置胜 24 / 24 场。此为脚本战斗记录，不代表玩家胜率。未在手机、微信或 Windows 上验证。
+
+351 items, 168000 bounded loot rolls, 10000 thresholds per boss pool, class/level locks, shared jewelry, migration OK
+31 distinct final captains, no early clears, no epic leaks, at most 3 patrol species, guaranteed boss roll OK
+All 16 sets: armor only, mismatched grade, six-piece skills, mitigation and removal OK
+49/50 epic gate, all three bosses, retry, result inspection, no double credit, no campaign shortcuts or training loot OK
+
 PC 2.5.0 曦光营地、世界道路和职业试炼
 TypeScript 编译检查通过。Cocos Creator 3.8.8 完成 Web Desktop 构建。构建日志有 Creator 资讯请求超时和进程退出消息。
 随后在 macOS 无头 Chrome 分别验证 Web Desktop 与 PC 单文件。营地和 NPC 显示、打开转职页、切换基础职业、自动抵达 1-1、进副本、移动记录秘境入口均通过，未出现页面异常。

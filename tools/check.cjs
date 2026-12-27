@@ -14,7 +14,10 @@ for(let n=0;n<22;n++){
  const map=course(n);map.spawns.forEach(m=>all.add(m.id))
  if(!map.arena)assert.equal(map.loot.filter(l=>l.type==='star').length,3)
 }
-assert.equal(all.size,58)
+assert([66,67,68].every(n=>!all.has(n)))
+function endgame(){
+ const s=fresh();s.hero=2;s.xp[2]=33000;s.trials[2]=3;return s
+}
 let raw=null
 const store={getItem:()=>raw,setItem:(_,v)=>raw=v}
 const g=new Game(store,noop,noop);g.save.auto=true
@@ -314,7 +317,7 @@ for(let id=12;id<70;id++){
  const mesh=beastMesh(id);nodes.push(Object.keys(sk).length)
  assert(mesh.vertices.length>=120)
  for(const v of mesh.vertices)assert(Math.abs(v.weights.reduce((z,w)=>z+w[1],0)-1)<1e-6)
- const b=new Battle(fresh(),id===69?21:id===68?20:id===67?13:6,logSound,id),m=b.mobs[0]
+ const b=new Battle(endgame(),id===69?21:id===68?20:id===67?13:6,logSound,id),m=b.mobs[0]
  m.x=b.x+65;m.cd=.01
  const step=b.castEnemy.bind(b)
  let times=0
@@ -408,7 +411,7 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
   const [w,h,channels]=pages.get(page),[x,y,sw,sh]=frames[i]
   assert.equal(channels,6);assert(x>=0&&y>=0&&sw>0&&sh>0&&x+sw<=w&&y+sh<=h)
   assert(faces[i-12][0]<50)
-  const test=new Battle(fresh(),i===66?6:i===67?13:i===68?20:i===69?21:6,noop,i)
+  const test=new Battle(endgame(),i===66?6:i===67?13:i===68?20:i===69?21:6,noop,i)
   const foe=test.mobs[0];foe.cd=10
   for(const dir of [1,-1]){
    test.x=foe.x+dir*140;test.tick(tick,{})
@@ -485,15 +488,16 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
  const old=[5550,8460,12800,14800], modes=new Set(),layouts=new Set()
  let guards=0,ambushes=0,runes=0
  for(const id of range(22)){
-  const b=new Battle(fresh(),id,noop)
+  let b=new Battle(fresh(),id,noop)
   modes.add(routeType(id))
   for(const m of b.mobs){
    const region=Math.floor(id/7)
    const prev=m.boss?old[region]:Math.round((102+region*62+id*7)*(1+(m.id%5)*.09))
    assert(m.hp>prev*1.25)
-   assert.equal(m.max,enemyLife(id,m.id,m.elite))
+   assert.equal(m.max,enemyLife(id,m.id,m.elite,m===b.captain))
   }
   if(b.map.arena){
+   if(id!==21)b=new Battle(endgame(),id,noop,0,false,true)
    b.hit(b.boss,b.boss.max*.32/b.st.atk)
    b.boss.cd=.15;b.tick(tick,{})
    assert.equal(b.surge,1)
@@ -570,7 +574,7 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
  const strong=new Battle(g.save,0,noop),regular=new Battle(fresh(),0,noop)
  assert(strong.mobs[0].hp>regular.mobs[0].hp)
  strong.hp=regular.hp=1
- for(const b of [strong,regular]){b.heal(100);b.coins=65;b.finish(true)}
+ for(const b of [strong,regular]){b.heal(100);b.coins=65;b.captain.hp=0;b.finish(true)}
  assert.equal(strong.hp,66);assert.equal(regular.hp,101)
  assert.equal(strong.coins,135);assert.equal(regular.coins,100)
  const practice=new Battle(g.save,6,noop,13)

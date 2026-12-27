@@ -1,3 +1,4 @@
+import {codeFor,slotOf,quality,owner,epicReady,equip,optimize,receive,maxGrade} from './Gear';
 import { Battle, Command, Input } from './Battle';
 import { points, titles, regionId, fresh, Save, heroes, stats, clamp, W, H } from './Content';
 import { canVisit,requirement,routesFrom,stageCode,capacity,migrate,grantRoute,relics,
@@ -5,7 +6,7 @@ import { canVisit,requirement,routesFrom,stageCode,capacity,migrate,grantRoute,r
 import {World,Place,gates,shops,places,homeX,baseJobs,jobOrder,trials,passedTrial,roots,branches,
     restoreJobs,transfer,activeTrial,unlockedJob} from './World';
 import { fitWindow } from './Viewport';
-export type Screen = 'road' | 'jobs' | 'forge' | 'home' | 'journey' | 'fight' | 'pause' | 'result' | 'help' | 'book' | 'relic';
+export type Screen = 'gear' | 'epics' | 'road' | 'jobs' | 'forge' | 'home' | 'journey' | 'fight' | 'pause' | 'result' | 'help' | 'book' | 'relic';
 export const slot = 'monster-war.pc.v2';
 type Rect = {
     x: number;
@@ -23,6 +24,33 @@ export class Game {
     focus=0;
     chosen=0;
     gain='';
+    gearJob=0;
+    gearSlot=6;
+    gearGrade=0;
+    gearBack:Screen='road';
+    epicIndex=0;
+    get inspected(){return codeFor(this.gearJob,this.gearSlot,this.gearGrade)}
+    get bestDrop(){
+        return this.battle?.drops.reduce((a,v)=>a<0||quality(v)>=quality(a)?v:a,-1)??-1;
+    }
+    private showGear(){
+        if(!['road','home','result','epics'].includes(this.screen)||this.parent)return;
+        this.gearBack=this.screen;
+        const s=this.save,recent=this.screen==='result'?this.bestDrop:-1;
+        this.gearJob=recent>=0&&owner(recent)<12?owner(recent):s.hero;
+        const id=recent>=0?recent:s.gear.stock.slice().reverse().find(n=>[12,s.hero].includes(owner(n)))??-1;
+        this.gearSlot=id<0?6:slotOf(id);
+        this.gearGrade=id<0?0:quality(id);
+        this.go('gear');
+    }
+    private epicRun(r:number){
+        if(![0,1,2].includes(r))return;
+        this.epicIndex=r;
+        if(!epicReady(this.save,stats(this.save).lv))return this.toast('需要转职职业达到 50 级');
+        this.parent=null;this.gain=this.questNote='';
+        this.battle=new Battle(this.save,6+7*r,this.sfx,0,false,true);
+        this.go('fight');this.acc=0;this.sfx('roar');
+    }
     parent:Battle|null=null;
 
     get nextSteps(){return routesFrom(this.save,this.save.stage)}
@@ -59,7 +87,9 @@ export class Game {
     }
     slowMotion=false;
     practice(id:number){
+        const direction=id<this.target?-1:1;
         this.target=12+((id-12+58)%58);
+        if(this.target>=66&&this.target<=68&&!epicReady(this.save,stats(this.save).lv))this.target=direction<0?65:69;
         const stage=this.target<26||this.target===66?6:this.target<38||this.target===67?13:this.target===69?21:20;
         this.battle=new Battle(this.save,stage,this.sfx,this.target);
         this.go('fight');this.acc=0;
@@ -186,9 +216,13 @@ export class Game {
         this.sfx(this.battle.boss?'roar':'start');
     }
     collect() {
-        const b = this.battle!, s = this.save, i = s.stage;
+        const b = this.battle!, s = this.save, i = b.stage;
+        if(!b.finished||b.collected||b.training)return;
+        b.collected=true;
+        for(const id of b.drops)b.salvaged+=receive(s.gear,id);
+        b.coins+=b.salvaged;
         this.lastLevel = stats(s).lv;
-        if(b.finished===1&&!b.vault&&!b.training){
+        if(b.finished===1&&!b.vault&&!b.epic){
             if(baseJobs.includes(s.hero)&&!s.practiceWins[s.hero][i]){
                 s.practiceWins[s.hero][i]=true;
                 b.xp+=180;this.questNote='职业首胜  ·  额外经验 +180';
@@ -204,7 +238,12 @@ export class Game {
         s.xp[s.hero] += b.xp;
         s.gold += b.coins;
         if(this.lastLevel<18&&stats(s).lv>=18&&baseJobs.includes(s.hero))this.questNote='已达 18 级  ·  按 T 寻找转职导师';
-        if (b.finished === 1 && b.vault) {
+        if(b.epic){
+            if(b.finished===1){
+                s.gear.wins[b.region]++;
+                this.gain='史诗讨伐成功   ·   累计击败 '+s.gear.wins[b.region]+' 次';
+            }
+        } else if (b.finished === 1 && b.vault) {
             const id=vaultReward(i);
             this.gain=s.relics[id]?'秘境已探索':'获得遗物  ·  '+relics[id][0]+'    营地按 C 装配';
             s.relics[id]=true;
@@ -213,7 +252,7 @@ export class Game {
             if(!s.completed[i]){
                 if(i<21&&i%7===0)this.gain='获得遗物  ·  '+relics[r*4][0]+'    营地按 C 装配';
                 if(i%7===3)this.gain='学会'+powers[r]+'  ·  '+powerUse[r];
-                if(i===6)this.gain='击败蛛母  ·  全职业开启第三个遗物槽';
+                if(i===6)this.gain='击败铁甲卫  ·  全职业开启第三个遗物槽';
             }
             s.stars[i] = Math.max(s.stars[i], b.stars);
             grantRoute(s,i);
@@ -222,11 +261,35 @@ export class Game {
         this.persist();
         this.sfx(b.finished > 0 ? 'win' : 'lose');
     }
-    act(a: string) {
+    act(a: string):void {
         const s = this.save;
         if (a === '')
             return;
         this.sfx('tap');
+        if(a==='gear')return this.showGear();
+        if(this.screen==='gear'){
+            if(a==='gearExit')return this.go(this.gearBack);
+            if(a==='gear+'||a==='gear-'){
+                this.gearJob=jobOrder[(jobOrder.indexOf(this.gearJob)+(a==='gear+'?1:11))%12];
+                if(baseJobs.includes(this.gearJob)&&this.gearSlot<7)this.gearGrade=Math.min(1,this.gearGrade);
+            }else if(a.startsWith('slot')){
+                const k=Number(a.slice(4));
+                if(!Number.isInteger(k)||k<0||k>=50||(baseJobs.includes(this.gearJob)&&k<35&&k%5>1))return;
+                this.gearSlot=Math.floor(k/5);this.gearGrade=k%5;
+            }else if(a==='wear'||a==='best'){
+                if(this.gearJob!==s.hero)return this.toast('仅供预览  ·  请在职业面板切换出战职业');
+                const lv=stats(s).lv;
+                if(a==='best'){
+                    optimize(s,lv);this.toast('已按品质穿戴  ·  套装可手动搭配');
+                }else if(!equip(s,this.inspected,lv)){
+                    return this.toast(this.gearGrade>maxGrade(s,lv)?'当前职业或等级无法穿戴':'尚未获得这件装备');
+                }
+                this.persist();this.sfx('up');
+            }
+            return;
+        }
+        if(a==='epics'&&['road','home'].includes(this.screen)){this.go('epics');return}
+        if(this.screen==='epics'&&a.startsWith('raid'))return this.epicRun(Number(a.slice(4)));
         if(a==='stopWalk'){this.clear();return}
         if(a==='road'){this.road();return}
         if(a==='camp'){this.road();this.world.warp(homeX,578);this.sfx('checkpoint');return}
@@ -357,9 +420,11 @@ export class Game {
                     break;
                 }
                 case 'play':
+                    if(this.battle?.epic)return this.epicRun(this.battle.region);
                     this.play(!!this.battle?.vault);
                     break;
                 case 'next': {
+                    if(this.battle?.epic)return this.act('home');
                     if(this.battle?.vault)return this.leaveVault();
                     const next=this.nextSteps;
                     if(!next.length)return this.road();
@@ -369,6 +434,9 @@ export class Game {
                     break;
                 }
                 case 'home':
+                    if(this.battle?.epic){
+                        this.battle=null;this.go('epics');return;
+                    }
                     if(this.screen==='result'&&this.battle?.finished===1&&!this.battle.vault)
                         s.stage=this.nextSteps[0]??s.stage;
                     this.persist();
@@ -382,6 +450,7 @@ export class Game {
                     this.atlas(s.stage);
                     break;
                 case 'pause':
+                    if(this.battle?.finished)return;
                     this.go('pause');
                     break;
                 case 'resume':
@@ -403,6 +472,25 @@ export class Game {
         }
         if (repeat)
             return;
+        if(this.screen==='gear'){
+            if(['Escape','KeyU','KeyP'].includes(code))this.act('gearExit');
+            if(code==='KeyF')this.act('best');
+            if(code==='Enter')this.act('wear');
+            if(code==='KeyA'||code==='KeyD')this.act(code==='KeyA'?'gear-':'gear+');
+            if(code==='ArrowUp'||code==='ArrowDown')this.gearSlot=(this.gearSlot+(code==='ArrowUp'?9:1))%10;
+            const columns=this.gearSlot<7&&baseJobs.includes(this.gearJob)?2:5;
+            if(code==='ArrowLeft'||code==='ArrowRight')this.gearGrade=(this.gearGrade+(code==='ArrowLeft'?columns-1:1))%columns;
+            if(this.gearSlot<7&&baseJobs.includes(this.gearJob))this.gearGrade%=2;
+            return;
+        }
+        if(code==='KeyU'&&['road','home','epics','result'].includes(this.screen)){this.act('gear');return}
+        if(code==='KeyL'&&['road','home'].includes(this.screen)){this.act('epics');return}
+        if(this.screen==='epics'){
+            if(['KeyL','Escape','KeyP'].includes(code))this.road();
+            if(code==='ArrowRight'||code==='ArrowLeft')this.epicIndex=(this.epicIndex+(code==='ArrowLeft'?2:1))%3;
+            if(code==='Enter')this.act('raid'+this.epicIndex);
+            return;
+        }
         if(code==='KeyB') {this.act('bones'); return;}
         if (code === 'Escape' || code === 'KeyP') {
             if(this.screen==='road'){
@@ -488,7 +576,7 @@ export class Game {
         else if (code === 'Enter' && this.screen === 'pause')
             this.act('resume');
         else if (code === 'Enter' && this.screen === 'result')
-            this.act(this.battle!.finished === 1 && (this.battle!.vault||this.save.stage < titles.length-1) ? 'next' : 'play');
+            this.act(this.battle!.epic?'play':this.battle!.finished === 1 && (this.battle!.vault||this.save.stage < titles.length-1) ? 'next' : 'play');
     }
     hit(x: number, y: number) {
         for (let i = this.controls.length - 1; i >= 0; i--) {

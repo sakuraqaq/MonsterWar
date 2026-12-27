@@ -1,3 +1,4 @@
+import {basics,advanced} from './Gear';
 import {Save,clamp,regions,titles,range,regionId,stats} from './Content';
 import {heroScale,strideLength} from './Tracks';
 
@@ -37,16 +38,16 @@ export const gates:Place[]=titles.map((name,i)=>{
 });
 export const places=shops.concat(gates);
 export const unlockedJob=(s:Save,id:number)=>baseJobs.includes(id)||s.trials[id]===3;
-export const baseJobs=[0,6,9,4];
-export const jobOrder=[...baseJobs,2,3,1,8,7,11,10,5];
+export const baseJobs=basics;
+export const jobOrder=[...baseJobs,...advanced];
 export const roots=[0,0,0,0,4,4,6,6,6,9,9,9];
 export const branches=(id:number)=>jobOrder.filter(k=>roots[k]===roots[id]&&k!==roots[id]);
 export const trials:Record<number,[number,string,string]>={
-    1:[6,'坚守之誓','击败蛛母，结束时生命不少于一半'],
+    1:[6,'坚守之誓','击败铁甲卫，结束时生命不少于一半'],
     2:[5,'赤刃猎场','击败至少 10 只敌人并通关'],
     3:[10,'折光誓约','点亮符印并收集至少 2 星通关'],
     5:[4,'霜径追风','穿过树冠断桥，不坠落通关'],
-    7:[13,'龙脉试炼','击败地脉之主'],
+    7:[13,'龙脉试炼','击败紫晶魔兽'],
     8:[9,'银棘突围','收集至少 2 星并消灭伏兵通关'],
     10:[3,'守护之光','解除封印，通关时生命不少于七成'],
     11:[14,'焚尽余烬','击败至少 8 只敌人并通关']

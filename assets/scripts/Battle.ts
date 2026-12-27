@@ -1,3 +1,4 @@
+import {epicReady,rollGear,itemName,quality,tones} from './Gear';
 import {beastBones} from './Beasts';
 import {modeFor,moveOf,windTime,reach} from './Tactics';
 import {skillTime,resonates,vaultCourse,powerUse,hasPower,hasVault,portals,vaultIndex,awakened} from './Content';
@@ -70,11 +71,11 @@ type Event = {
     run: () => void;
 };
 // Standard mode uses only the stage and species, so upgrades always retain their value.
-export function enemyLife(stage:number,id:number,elite=false){
+export function enemyLife(stage:number,id:number,elite=false,captain=false){
     const chapter=regionId(stage);
-    if(id>=66)return [7200,11500,17800,21500][chapter];
+    if(id>=66||captain&&stage%7===6)return [7200,11500,17800,21500][chapter];
     const base=(102+chapter*62+stage*7)*(1+(id%5)*.09);
-    return Math.round(base*(1.65+stage*.05)*(elite?1.68:1));
+    return Math.round(base*(1.65+stage*.05)*(captain?2.95:elite?1.68:1));
 }
 export class Battle {
     map: ReturnType<typeof course>;
@@ -166,7 +167,7 @@ export class Battle {
         this.shake=5;this.sfx('crush');
         for(const m of this.near(r))this.hit(m,boost?3.2:1.6,.4);
     }
-    get ready(){return !this.sealed&&this.map.seals.every(s=>s.clear)&&!this.warden}
+    get ready(){return this.captain?.hp===0&&!this.sealed&&this.map.seals.every(s=>s.clear)&&!this.warden}
     get warden(){
         if(this.map.seals.length||this.map.arena)return;
         return this.mobs.find(m=>m.elite&&m.hp>0);
@@ -224,11 +225,19 @@ export class Battle {
     finished = 0;
     resultDelay = 0;
     boss: Foe | null = null;
+    captain:Foe|null=null;
+    drops:number[]=[];
+    salvaged=0;
+    collected=false;
     region = 0;
     damageTaken = 0;
-    constructor(public save: Save, public stage: number, public sfx: (type: string) => void, public practice=0, public vault=false) {
+    constructor(public save: Save, public stage: number, public sfx: (type: string) => void, public practice=0, public vault=false, public epic=false) {
+        const special=practice>=66&&practice<=68;
+        if((epic||special)&&!epicReady(save,stats(save).lv))throw new Error('转职且达到 50 级才能挑战史诗首领');
+        if(epic&&(practice||vault||![6,13,20].includes(stage)))throw new Error('史诗副本入口无效');
         this.map = vault?vaultCourse(stage):course(stage,practice);
         this.region = regionId(stage);
+        if(epic)this.map.spawns[0].id=66+this.region;
         this.st = stats(save);
         this.sealed=vault&&this.region>0;
         if(this.kit.includes(1))this.guard=Math.round(this.st.hp*.18);
@@ -237,27 +246,29 @@ export class Battle {
         this.hp = this.st.hp;
         this.y = this.map.decks[0].y;
         for (const sp of this.map.spawns) {
-            const { id, at, deck } = sp, boss = id >= 66;
+            const { id, at, deck } = sp, boss = id >= 66||!!(this.map.arena&&sp.captain);
             const mode = modeFor(id);
-            const elite=!!sp.elite;
-            const base=enemyLife(stage,id,elite);
+            const elite=!!sp.elite&&id<66;
+            const base=epic?[64000,79000,96000][this.region]:enemyLife(stage,id,elite,sp.captain);
             // Veteran enemies have a minimum strength for returning high-level parties.
             const baseline=Math.round(35*(1+.09*(this.st.lv-1)+.085*this.st.rank));
             const max=practice?999999:!this.veteran?base:
                 Math.max(Math.round(base*(boss?1.23:1.36)),baseline*(boss?170:elite?19:10));
-            const height=boss?[255,251,285,260][this.region]:(id===12?76:95+(id%4)*11)*(elite?1.19:1);
+            const height=boss?[226,238,256,260][this.region]:(id===12?76:95+(id%4)*11)*(sp.captain?1.47:elite?1.19:1);
             const f:Foe={id,boss,elite,reserve:!!sp.reserve,mode,x:at,y:this.map.decks[deck].y,
                 hp:max,max,height,deck,face:at<this.x?1:-1,cd:boss?1.4:.61+(id%5)*.115,
                 stun:0,flash:0,wind:0,aim:0,move:0,pattern:0,age:id,anim:0,death:0,burn:0,
                 mark:0,launch:0,gait:0,pace:0};
             this.mobs.push(f);
+            if(sp.captain)this.captain=f;
             if (boss)
                 this.boss = f;
         }
         if(vault)this.announce(powerUse[this.region]);
         else if(!practice&&!this.boss)
             this.announce(['击败守卫  ·  跃过断桥','击败两名金标精英','小心伏兵  ·  留意身后','清场并触碰高台符印','连跳越险  ·  击败两名精英','围猎精英  ·  躲开地面预警'][stage%7]);
-        if (this.boss&&!practice)
+        if (this.boss&&!practice&&this.boss.id<66)this.announce('副本首领  ·  '+enemyName(this.boss.id)+'    '+moveOf(this.boss.id)[0]);
+        else if (this.boss&&!practice)
             this.announce(['跳起避开蛛网，注意幼体', '晶刺会沿地面蔓延', '保持移动，避开追踪火柱', '当心连续两次跃击'][this.region]);
     }
     announce(s: string) { this.banner = s; this.labelTime = 1.65; }
@@ -300,7 +311,9 @@ export class Battle {
         }
         if ((this.inv > 0 && !force) || this.finished)
             return;
+        if(this.epic&&!force)n=Math.round(n*4.2);
         if(this.veteran&&!force)n=Math.max(Math.round(n*1.48),Math.round(this.st.hp*(this.boss?.145:.11)));
+        if(!force)n=Math.round(n*(1-this.st.gear.resist/100));
         // Marked ground attacks crack shields. An actual dodge still avoids the entire hit.
         const absorb=force?0:Math.min(this.guard,groundStrike&&!this.training?Math.floor(n*.55):n);
         this.guard -= absorb;
@@ -331,7 +344,22 @@ export class Battle {
             if(kit.includes(11))mult*=1.16;
             if(resonates(kit,3))mult*=1.12;
         }
-        const crit = Math.random() < (kit.includes(4)?.20:.13), n = Math.round(this.st.atk * mult * (crit ? 1.65 : 1));
+        const gear=this.st.gear,job=this.save.hero,legend=gear.full===4,skill=this.channel>=0&&this.channel<60;
+        let chance=(kit.includes(4)?.20:.13)+gear.crit/100,critical=1.65;
+        if(gear.full){
+            switch(job){
+                case 2:if(legend&&this.hp<this.st.hp*.5)mult*=1.35;break;
+                case 3:if(skill){chance+=legend?.35:.25;if(legend)critical=2.25}break;
+                case 5:if(legend&&m===this.captain)mult*=1.40;
+                    if(skill&&!m.boss)stun=Math.max(stun,legend?1:.7);break;
+                case 7:if(this.guard>0)mult*=legend?1.55:1.35;break;
+                case 8:if(this.combo>=3){mult*=legend?1.48:1.28;if(legend)this.heal(this.st.hp*.01)}break;
+                case 10:if(legend&&this.hp>=this.st.hp*.75)mult*=1.40;break;
+                case 11:if(m.burn>0)mult*=legend?1.55:1.30;if(legend&&skill)fire=true;break;
+            }
+        }
+        const crit=Math.random()<chance,n=Math.round(this.st.atk*mult*(crit?critical:1));
+        if(gear.full&&job===2)this.heal(Math.min(m.hp,n)*(legend?.07:.04));
         m.hp = Math.max(this.training?1:0, m.hp - n);
         m.flash = .115;
         m.stun = Math.max(m.stun, m.boss ? 0 : m.elite ? (m.wind>0?0:stun*.42) : stun);
@@ -374,9 +402,20 @@ export class Battle {
         if (m.hp === 0) {
             m.death = .48;
             this.kills++;
+            // Summons are never equipment sources, even when spawned by an epic boss.
+            if(!this.training&&(!this.boss||m===this.captain)){
+                const drop=rollGear(this.save,this.st.lv,m===this.captain?(this.epic?'epic':'boss'):m.elite?'elite':'mob');
+                if(drop>=0){
+                    this.drops.push(drop);
+                    const color=tones[quality(drop)];
+                    this.text(m.x,m.y-m.height-29,itemName(drop),color,20);
+                    this.effect('burst',m.x,m.y-40,120,color,.58);
+                    if(quality(drop)>=3)this.sfx('star');
+                }
+            }
             if(kit.includes(3))for(let j=0;j<5;j++)this.cool[j]=Math.max(0,this.cool[j]-.6);
             this.coins += m.boss?80:m.elite?16:6;
-            if(m.elite&&!this.barrier){
+            if(m.elite&&!this.barrier&&!m.boss){
                 this.announce(this.warden?'封锁解除  ·  前往下一道关隘':'精英已击败  ·  进入光门');
                 this.sfx('checkpoint');
             }
@@ -392,7 +431,7 @@ export class Battle {
         }
     }
     finish(ok: boolean) {
-        if (this.finished)
+        if (this.finished||this.training||(ok&&this.captain?.hp!==0))
             return;
         this.finished = ok ? 1 : -1;
         this.resultDelay = .8;
@@ -400,6 +439,7 @@ export class Battle {
             this.coins += 35 + this.stars * 12;
             if(this.veteran)this.coins=Math.round(this.coins*1.35);
             this.xp += 38 + this.stars * 6;
+            if(this.st.lv>=18)this.xp+=this.epic?1100:this.vault?225:240+this.stage*22;
         }
     }
     near(max: number) {
@@ -468,6 +508,15 @@ export class Battle {
             this.pending=index;this.bufferedUntil=this.time+.52;return;
         }
         const [title, , , kind] = this.cfg.skills[index], c = this.cfg.tint;
+        const set=this.st.gear.full,legend=set===4;
+        if(set){
+            if(this.save.hero===1){
+                this.guard=Math.max(this.guard,Math.round(this.st.hp*(legend?.14:.08)));
+                if(legend)this.inv=Math.max(this.inv,.6);
+            }
+            if(this.save.hero===7&&legend)this.guard=Math.min(Math.round(this.st.hp*.5),this.guard+Math.round(this.st.hp*.06));
+            if(this.save.hero===10)this.heal(this.st.hp*(legend?.09:.05));
+        }
         this.cool[index]=this.training?1.25:skillTime(this.save,index,this.rank(index));
         this.pending=-1;
         this.swing = .32;
@@ -891,7 +940,7 @@ export class Battle {
     }
     private power(m:Foe){
         const basic=14+this.region*5+(m.id%4)*2;
-        return this.training?basic:Math.round(basic*(1.25+this.stage*.018)*(m.elite?1.32:1));
+        return this.training?basic:Math.round(basic*(1.25+this.stage*.018)*(m===this.captain?1.65:m.elite?1.32:1));
     }
     private castEnemy(m:Foe) {
         const [,kind,n,size,delay]=moveOf(m.id), deck=this.map.decks[m.deck], dx=m.face;
@@ -1110,7 +1159,7 @@ export class Battle {
         if(m.stun>0)m.wind=0;
         if(m.stun>0||(!m.boss&&Math.abs(m.x-this.x)>790&&!this.barrier)||m.hp<=0)
             return;
-        if (m.boss) {
+        if (m.boss&&m.id>=66) {
             const old=m.x;this.bossAI(m, dt);
             if(Math.abs(m.x-old)>.01){m.gait+=Math.abs(m.x-old)/155;m.pace=1}
             return;

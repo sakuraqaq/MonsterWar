@@ -3,7 +3,7 @@ const fs=require('fs'),path=require('path'),ts=require('typescript')
 const file=p=>fs.readFileSync(path.join(__dirname,p))
 const img={}
 for(const n of ['spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8','rig0','rig1','rig2','ui0','ui1','ui2','foe0','foe1','foe2','foe3','foe4','foe5','foe6','foe7'])img[n]='data:image/png;base64,'+file('../assets/resources/'+n+'.png').toString('base64')
-const modules=['Frames','Tactics','Content','Tracks','Skins','Skeleton','TextureRegions','Arcana','Sorcery','Puppet','Beasts'].map(n=>{
+const modules=['Frames','Tactics','Gear','Content','Tracks','Skins','Skeleton','TextureRegions','Arcana','Sorcery','Puppet','Beasts'].map(n=>{
  const js=ts.transpileModule(file('../assets/scripts/'+n+'.ts').toString(),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText
  return '((exports)=>{'+js+'})(mod["./'+n+'"]={});'
 }).join('\n')

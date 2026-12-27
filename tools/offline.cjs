@@ -7,7 +7,7 @@ for(const f of fs.readdirSync(path.resolve(__dirname,'../assets/resources'))){
  const [k,ext]=f.split('.');if(['icons','monsters'].includes(k))continue;if(f.endsWith('.meta')||!['png','jpg','mp3'].includes(ext))continue
  res[k]='data:'+({png:'image/png',jpg:'image/jpeg',mp3:'audio/mpeg'}[ext])+';base64,'+read('resources/'+f).toString('base64')
 }
-const modules=['Frames','Tactics','Content','Viewport','Tracks','Skins','Skeleton','TextureRegions','Arcana','Motion','Sorcery','Puppet','Beasts','Battle','Foley','World','Game','Paint'].map(name=>{
+const modules=['Frames','Tactics','Gear','Content','Viewport','Tracks','Skins','Skeleton','TextureRegions','Arcana','Motion','Sorcery','Puppet','Beasts','Battle','Foley','World','Game','Paint'].map(name=>{
  const src=ts.transpileModule(read('scripts/'+name+'.ts').toString(),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
  return '((exports)=>{'+src.outputText+'})(mod["./'+name+'"]={});'
 }).join('\n')

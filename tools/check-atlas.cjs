@@ -26,7 +26,7 @@ const arrive=()=>{
  assert.equal(g.world.near?.stage,g.save.stage)
  press('KeyE');assert.equal(g.screen,'fight')
 }
-const win=()=>{g.battle.finish(true);g.tick(.1);for(let j=0;j<12&&g.screen==='fight';j++)g.tick(.1);assert.equal(g.screen,'result')}
+const win=()=>{g.battle.captain.hp=0;g.battle.finish(true);g.tick(.1);for(let j=0;j<12&&g.screen==='fight';j++)g.tick(.1);assert.equal(g.screen,'result')}
 for(let r=0;r<3;r++){
  const base=r*7
  g.atlas(base);press('Enter');arrive()

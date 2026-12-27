@@ -1,11 +1,12 @@
+import {newGear,readGear,gearPower,maxLevel} from './Gear';
 export const W = 1280, H = 720;
-export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'rig0', 'rig1', 'rig2', 'town', 'roads', 'gates', 'residents'];
+export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'rig0', 'rig1', 'rig2', 'town', 'roads', 'gates', 'residents','equipment','artifact','legend','armory'];
 export const regions = ['幽影森林', '水晶矿脉', '熔核深渊', '遗落巢穴'];
 export const colors = ['#88ffd2', '#c1b1ff', '#ffa36f', '#f2c67e'];
 export const titles = [
- '苔痕前哨','林间古道','月下兽径','腐根密室','树冠断桥','噬影回廊','蛛母巢庭',
- '紫晶隘口','悬晶栈道','群星矿井','棱镜祭坛','深井升降台','龙骸封门','地脉之心',
- '焦土哨塔','灼热裂谷','赤铜工坊','余烬兽栏','熔炉天梯','日轮圣殿','熔冠王座','旧巢回响'
+ '苔痕前哨','林间古道','月下兽径','腐根密室','树冠断桥','噬影回廊','黑铁巢庭',
+ '紫晶隘口','悬晶栈道','群星矿井','棱镜祭坛','深井升降台','龙骸封门','紫晶之心',
+ '焦土哨塔','灼热裂谷','赤铜工坊','余烬兽栏','熔炉天梯','日轮圣殿','狱火王座','旧巢回响'
 ];
 export const bestiary = ('史莱姆 狼人 毒蝎 幻翅蝶 树人 熔岩眼 虚空孢子 暗影兽 虚空王蛇 暗影先锋 暗影军团 岩毛兽 铁甲卫 骨刀魔 ' +
     '掘晶虫 掘晶兽 晶泥兽 虚空魅影 晶脉地龙·幼年期 晶脉地龙·成年期 穿山兽 孢晶兽 晶爆虫 紫晶护卫 紫晶守护者 紫晶魔兽 ' +
@@ -77,7 +78,7 @@ export const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 export const clamp = (n: number, l: number, r: number) => Math.max(l, Math.min(r, n));
 export function fresh() {
     return {
-        completed:range(titles.length).map(()=>false),
+        gear:newGear(),completed:range(titles.length).map(()=>false),
         trials:range(12).map(()=>0),practiceWins:range(12).map(()=>range(titles.length).map(()=>false)),
         roadX:1070,roadY:578,foundGates:range(titles.length).map(()=>false),
         waypoints:range(9).map(()=>false),
@@ -90,11 +91,12 @@ export const needed = (lv: number) => 60 + lv * 24;
 export function stats(save: Save, id = save.hero) {
     const h = heroes[id], rank = save.rank[id];
     let xp = save.xp[id], lv = 1;
-    while (lv < 30 && xp >= needed(lv))
+    while (lv < maxLevel && xp >= needed(lv))
         xp -= needed(lv++);
     const kit=save.kits[id];
+    const gear=gearPower(save,lv,id);
     const life=1+(kit.includes(9)?.14:0)+(resonates(kit,1)?.09:0);
-    return { lv, xp, hp: Math.round(h.hp * life * (1 + .075 * (lv - 1) + .045 * rank)), atk: Math.round(h.atk * (resonates(kit,0)?1.08:1) * (1 + .09 * (lv - 1) + .085 * rank)), cost: 60 + 45 * rank, rank };
+    return { lv, xp, gear, hp: gear.hp+Math.round(h.hp * life * (1 + .075 * (lv - 1) + .045 * rank)), atk: gear.atk+Math.round(h.atk * (resonates(kit,0)?1.08:1) * (1 + .09 * (lv - 1) + .085 * rank)), cost: 60 + 45 * rank, rank };
 }
 export function points(save:Save){
  return Math.max(0,Math.min(15,2+stats(save).lv)-save.skills[save.hero].reduce((a,b)=>a+b,0))
@@ -156,7 +158,14 @@ const patrols:Record<number,number[][]>={
  14:[[38,40],[39,41,42],[43,44,45],[46,47,38]],16:[[48,49],[50,51,42],[52,54,46],[56,55,48]],
  17:[[52,53,55],[57,58,43],[59,60,57],[61,49,62]],19:[[63,59,51],[64,58,60],[62,61,56],[65,64,63]]
 };
-type Spawn = {id:number, at:number, deck:number, elite?:boolean, reserve?:boolean};
+// Only the last leader can roll boss equipment. Each district has a small patrol pool.
+export const captains=[13,14,19,20,25,22,24,28,31,33,35,36,30,37,46,51,55,62,64,54,65,69];
+const patrolKinds=[
+ [12,15,16],[12,13,17],[23,15,18],[16,17,21],[19,15,18],[21,23,18],[],
+ [26,27,29],[26,28,32],[32,34,27],[28,29,34],[33,27,32],[34,32,29],[],
+ [38,39,40],[42,43,44],[48,49,50],[52,53,57],[58,59,60],[61,63,56],[],[]
+];
+type Spawn = {id:number, captain?:boolean, at:number, deck:number, elite?:boolean, reserve?:boolean};
 type Seal = {start:number, end:number, room:number, clear:boolean, rune?:Loot};
 
 // Each entry is the crossing AFTER a sealed room. The long upper ledges let
@@ -231,7 +240,7 @@ export function course(stage:number,practice=0) {
     let length=W,cp=0,last=0;
     if(arena){
         add(0,498,W);
-        spawns.push({id:practice||66+regionId(stage),at:practice?755:839,deck:0});
+        spawns.push({id:practice||captains[stage],at:practice?755:839,deck:0});
     }else if(!isPath(stage)){
         const waves=patrols[stage];
         let start=0;
@@ -320,6 +329,13 @@ export function course(stage:number,practice=0) {
         });
         length=decks[last].x+decks[last].w;
     }
+    if(!practice){
+        const cap=arena?spawns[0]:spawns.filter(m=>m.elite).pop()!;
+        cap.captain=true;cap.elite=true;cap.id=captains[stage];
+        if(isPath(stage)){cap.deck=last;cap.at=decks[last].x+decks[last].w*.73}
+        const pool=patrolKinds[stage];
+        spawns.forEach((m,k)=>{if(m!==cap&&!pool.includes(m.id))m.id=pool[k%pool.length]});
+    }
     return {decks,spawns,loot,vents,seals,length,arena,checkpoint:arena?0:decks[cp].x+85,
         checkDeck:cp, checkY:decks[cp].y, endY:decks[last].y,gate:length-108};
 }
@@ -335,7 +351,7 @@ export const powerStage=(r:number)=>r*7+3;
 export const hasPower=(s:Save,r:number)=>!!s.completed[powerStage(r)];
 export const vaultReward=(i:number)=>regionId(i)*4+1+i%7;
 export const vaultOpen=(s:Save,i:number)=>hasVault(i)&&canVisit(s,i)&&s.waypoints[vaultIndex(i)]&&hasPower(s,regionId(i));
-export const vaultFoes = [[15,16],[14,20],[22,19],[34,31],[29,36],[33,37],[47,46],[54,62],[51,65]];
+export const vaultFoes = [[15,16],[14,18],[22,23],[34,27],[29,32],[33,34],[54,47],[51,56],[60,63]];
 export function canVisit(s:Save,i:number):boolean {
     if(!Number.isInteger(i)||i<0||i>=titles.length)return false;
     const c=s.completed;
@@ -390,6 +406,7 @@ export function grantRoute(s:Save,i:number){
 }
 export function migrate(data:Partial<Save>):Save {
     const s={...fresh(),...data};
+    s.gear=readGear(data.gear);
     s.completed=range(titles.length).map(i=>Array.isArray(data.completed)
         ? data.completed[i]===true : i<s.unlocked||s.stars[i]>0);
     s.practiceWins=range(12).map(j=>range(titles.length).map(i=>data.practiceWins?.[j]?.[i]===true));
@@ -431,7 +448,7 @@ export function vaultCourse(stage:number):ReturnType<typeof course>{
         if(p.type!=='slide'&&p.type!=='lift')
             loot.push({x:p.x+p.w/2,y:p.y-55,type:'coin',got:false});
     }
-    const spawns=vaultFoes[id].map((foe,k)=>({id:foe,deck:last,at:d.x+(k?835:410),elite:!!k}));
+    const spawns=vaultFoes[id].map((foe,k)=>({id:foe,deck:last,at:d.x+(k?835:410),elite:!!k,captain:!!k}));
     return {decks,spawns,loot,seals:[],vents:[],length,arena:false,
         checkpoint:d.x+85,checkDeck:last,checkY:d.y,endY:d.y,gate:length-108};
 }

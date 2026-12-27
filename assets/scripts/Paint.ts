@@ -1,8 +1,10 @@
+import {slots,grades,tones,quality,codeFor,slotOf,owner,itemName,attributes,suits,basics,wearable,maxLevel,maxGrade,epicReady} from './Gear';
+import {captains,vaultFoes} from './Content';
 import {residents,townWidth,roadWidth,roadEnd,areaName,places,gates,jobOrder,branches,roots,unlockedJob,trials,activeTrial} from './World';
 import {field,impact,projectile,forecast,stamp,spells} from './Arcana';
 import {paths,canVisit,requirement,powers,powerUse,powerStage,hasPower,hasVault,vaultOpen,vaultReward,
     vaultIndex,vaultNames,relics,capacity,resonates,sigils,bonds,portals,awakened,echoes,
-    keysPC,skillTime,points,routeType,routeHints,terrainNames} from './Content';
+    keysPC,skillTime,points,routeType,terrainNames} from './Content';
 import {moveOf,windTime} from './Tactics';
 import {PoseMixer} from './Skeleton';
 import {puppet} from './Puppet';
@@ -314,13 +316,16 @@ export class Paint {
         this.txt(heroes[s.hero].name,left+86,48,21,ivory,'left',800,true);
         this.txt('Lv. '+st.lv,left+248,48,17,gold,'right',750);
         this.rect(left+86,69,162,4,'#455066');
-        this.rect(left+86,69,162*(st.lv===30?1:st.xp/needed(st.lv)),4,'#f4d081');
+        this.rect(left+86,69,162*(st.lv===maxLevel?1:st.xp/needed(st.lv)),4,'#f4d081');
         this.coin(left+95,89,9);this.txt(s.gold,left+112,89,15,ivory);
         this.txt('整备  I',left+248,89,15,gold,'right',700);
         this.reg('roster',left,24,268,82);
         this.box(503,21,274,53,'#061529ce','#bfa47a',16);
         this.txt(areaName(w.x),640,47,26,ivory,'center',850,true);
         this.diamond(528,47,5,gold);this.diamond(752,47,5,gold);
+        this.button('gear',left+282,27,141,48,'装备  U',false,18);
+        const raidX=end-451;
+        this.button('epics',raidX<790?end-276:raidX,raidX<790?164:27,163,48,'史诗讨伐  L',false,17);
         this.button('journey',end-276,27,156,48,'世界地图  M',false,17);
         this.button('camp',end-108,27,108,48,'回营  R',false,17);
         this.box(end-276,86,276,67,'#07152ada','#af976f',8);
@@ -350,6 +355,154 @@ export class Paint {
         if(w.aim)this.button('stopWalk',493,645,294,55,'停止寻路   Esc',false,19);
         else if(label)this.button('interact',490,645,300,55,'E    '+label,!!p&&(p.stage<0||canVisit(s,p.stage)),19);
         else this.txt('方向键移动    Shift 疾跑    E 互动    N 寻路',640,674,17,ivory,'center',700);
+    }
+    private gearIcon(j:number,p:number,x:number,y:number,w:number,q=0,alpha=1){
+        const c=this.ctx,armor=q>=3&&p<6&&!!suits[j];
+        const arm=p===6&&q>=3&&!!suits[j],row=[1,2,3,5,7,8,10,11].indexOf(j);
+        const im=armor?(q===3?this.img.artifact:this.img.legend):arm?this.img.armory:this.img.equipment;
+        const k=p===6?[9,9,10,11,12,12,13,14,13,15,15,15][j]:p>6?p-1:p;
+        const dx=im.width/4,dy=im.height/4;
+        c.save();c.globalAlpha*=alpha;
+        c.globalCompositeOperation='screen';
+        if(armor){
+            // Vertical seams drift slightly across the two illustrations.
+            const xs=q===3?[3,187,372,543,719,915,1085]:[3,200,383,545,725,924,1085];
+            const ys=q===3?[1,177,356,539,717,893,1067,1250,1446]:[1,177,353,538,715,888,1055,1228,1446];
+            const sx=xs[p],sy=ys[row],sw=xs[p+1]-sx,sh=ys[row+1]-sy,zoom=w/Math.max(sw,sh);
+            c.drawImage(im,sx,sy,sw,sh,x+(w-sw*zoom)/2,y+(w-sh*zoom)/2,sw*zoom,sh*zoom);
+        }else if(arm){
+            const at=row+(q-3)*8,lines=[0,305,617,926,1254],v=Math.floor(at/4);
+            c.drawImage(im,at%4*dx+1,lines[v],dx-2,lines[v+1]-lines[v],x,y,w,w);
+        }else{
+            c.drawImage(im,k%4*dx+1,Math.floor(k/4)*dy+1,dx-2,dy-2,x,y,w,w);
+        }
+        c.restore();
+    }
+    private wardrobe(){
+        const g=this.game,s=g.save,c=this.ctx,t=g.time,j=g.gearJob,h=heroes[j],st=stats(s,j);
+        const {gear}=s,row=gear.worn[j],basic=basics.includes(j),p=g.gearSlot,q=g.gearGrade;
+        const id=g.inspected,own=gear.stock.includes(id),color=tones[q],on=row[p]===id,active=s.hero===j;
+        const cap=maxGrade(s,st.lv,j),ok=active&&wearable(s,id,st.lv),family=suits[j];
+        this.fillScreen('#040c1bed');this.light(228,340,388,h.tint+'26');
+        this.txt('装备库',45,51,36,ivory,'left',850,true);
+        this.txt('收集  '+gear.stock.length+' 件',192,56,17,gold);
+        if(g.ttl<=0)this.txt('防具和武器限本职业    ·    首饰全职业共享    ·    重复装备自动换成金币',640,55,16,gray,'center');
+        this.button('gearExit',1082,29,157,46,'返回   Esc',false,18);
+        const plate=(x:number,w:number)=>this.box(x,98,w,573,this.grad(0,98,0,573,'#192943ee','#0a1427eb','#0d1b2ff0'),'#8e7b5c',13);
+        plate(37,386);plate(438,398);plate(851,392);
+        this.button('gear-',57,116,51,36,'‹',false,25);this.button('gear+',352,116,51,36,'›',false,25);
+        this.txt(h.name+'   Lv. '+st.lv,230,133,24,h.tint,'center',800,true);
+        this.txt(active?'当前出战':unlockedJob(s,j)?'职业预览':'未解锁  ·  职业预览',230,168,15,active?gold:gray,'center',650);
+        this.light(227,348,178,h.tint+'37');
+        this.oval(230,468,100,13,'#010418b0',h.tint+'44');
+        c.save();c.translate(230,467);c.scale(1.46,1.46);
+        puppet(c,this.img,j,{action:'idle',phase:t%2.4/2.4,time:t,fx:false});c.restore();
+        [0,1,2,3,4,6,5,7,8,9].forEach((n,i)=>{
+            const x=i<5?58:350,y=182+67*(i%5),worn=row[n],col=worn<0?'#5d6f8b':tones[quality(worn)];
+            let k=worn>=0?quality(worn):0;
+            if(worn<0)for(let r=0;r<=cap;r++)if(gear.stock.includes(codeFor(j,n,r)))k=r;
+            const hot=this.reg('slot'+(5*n+k),x-3,y-3,59,65);
+            this.box(x,y,52,48,worn<0?'#080e20':col+'26',hot||p===n?ivory:col,6);
+            this.gearIcon(j,n,x+5,y+3,42,quality(worn),worn<0?.26:1);
+            this.txt(slots[n],x+26,y+57,13,col,'center',600);
+        });
+        this.line(61,525,338);
+        const info=[['攻击',st.atk],['生命',st.hp],['暴击',(13+st.gear.crit+(s.kits[j].includes(4)?7:0))+'%'],['减伤',st.gear.resist+'%']];
+        info.forEach(([name,v],i)=>{
+            const x=91+i*92;
+            this.txt(name,x,548,15,gray,'center');this.txt(v,x,573,21,ivory,'center',750,true);
+        });
+        if(active)this.button('best',66,602,327,47,'按品质一键穿戴   F',false,18);
+        else this.txt('在职业面板切换出战后可穿戴',230,625,17,gray,'center');
+        this.txt('部位',487,134,16,gray,'center',700);
+        grades.forEach((name,i)=>this.txt(name,554+i*60,134,17,tones[i],'center',800,true));
+        this.line(454,157,365);
+        slots.forEach((name,n)=>{
+            const y=184+n*46;
+            if(n===7)this.rect(457,y-23,359,1,'#7e725a');
+            this.txt(name,487,y,16,n===p?gold:n>=7?'#93e7e5':gray,'center',650);
+            for(let r=0;r<5;r++){
+                const x=554+r*60,item=codeFor(j,n,r),col=tones[r];
+                const got=gear.stock.includes(item),selected=n===p&&r===q,worn=row[n]===item;
+                if(basic&&n<7&&r>1){
+                    this.rect(x-7,y,14,1,'#3d4c66');continue;
+                }
+                const hot=this.reg('slot'+(5*n+r),x-26,y-21,52,42);
+                this.box(x-23,y-19,46,38,selected||hot?col+'48':got?col+'1f':'#060f21',selected?ivory:got?col:'#334259',5);
+                if(selected)this.box(x-25,y-21,50,42,null,col,6);
+                this.gearIcon(j,n,x-16,y-16,32,r,got?1:selected?.63:.17);
+                if(worn)this.diamond(x+18,y+13,5,'#78ffdb');
+            }
+        });
+        this.line(454,628,365);
+        this.diamond(491,648,5,'#78ffdb');
+        this.txt('已穿戴       暗格可预览       横线为无此装备',506,648,14,gray);
+        this.light(927,171,114,color+'32');
+        this.box(875,125,96,96,'#040919',color,12);
+        this.gearIcon(j,p,882,132,82,q);
+        this.txt(itemName(id),989,146,22,color,'left',820,true);
+        this.txt(grades[q]+'  ·  '+(p>=7?'通用首饰':h.name+'专属'),989,179,16,ivory,'left',650);
+        this.txt(on?'穿戴中':own?'已收集':'尚未获得',989,205,15,on||own?'#88ebcc':gray);
+        const a=attributes(id);
+        const vals=[a.atk?'攻击 +'+a.atk:'',a.hp?'生命 +'+a.hp:'',a.crit?'暴击 +'+a.crit+'%':'',a.resist?'减伤 +'+a.resist+'%':''];
+        this.txt(vals.filter(Boolean).join('     '),1047,254,21,ivory,'center',750);
+        const match=p<6&&q>=3,comparison=on?'已穿戴此件':row[p]>=0?'当前穿戴  ·  '+itemName(row[p]):'当前部位空闲';
+        this.txt(comparison,1047,284,15,gray,'center');
+        this.line(873,310,348);
+        if(family){
+            const tier=match?q:st.gear.counts[4]>st.gear.counts[3]?4:3,num=st.gear.counts[tier],leg=tier===4;
+            this.txt(family[tier-3],878,339,23,tones[tier],'left',820,true);
+            this.txt(grades[tier]+'    '+num+' / 6',1215,340,17,tones[tier],'right',730);
+            const bonuses=['生命上限 +'+(leg?200:120),'攻击 +'+(leg?40:24),family[tier-1]];
+            bonuses.forEach((bonus,k)=>{
+                const need=(k+1)*2,co=num>=need?'#87ffcf':'#a6b6ce';
+                this.diamond(882,377+k*32,4,co);
+                this.txt(need+' 件',897,377+k*32,16,co,'left',750);
+                this.txt(bonus,946,377+k*32,bonus.length>17?14:15,co);
+            });
+            this.txt('仅同套六个防具部位计数，武器和首饰除外',1047,474,15,gray,'center');
+        }else{
+            this.txt('基础职业  ·  普通与魔法',1047,345,21,gold,'center',800,true);
+            this.txt('18 级完成转职任务后可穿戴稀有装备',1047,385,17,gray,'center');
+            this.txt('转职且达到 20 级后开放神器与传奇',1047,418,17,gray,'center');
+            this.txt('点左侧职业箭头，预览各分支的专属套装',1047,459,15,'#96e6dc','center');
+        }
+        this.line(873,496,348);
+        this.txt('普通首领    神器 3%    ·    传奇 0.5%',1047,522,16,tones[3],'center',650);
+        this.txt('史诗首领    神器 85%    ·    传奇 15%',1047,552,16,tones[4],'center',650);
+        this.txt('小怪最高稀有  ·  高品质限转职后 20 级起',1047,579,14,gray,'center');
+        const label=!active?'预览其他职业':q>cap?'未达到穿戴条件':!own?'尚未获得':on?'卸下    Enter':'穿戴    Enter';
+        this.button('wear',877,602,340,47,label,ok&&!on,18);
+        this.txt('A / D  切换职业预览      ·      方向键  选择装备      ·      Enter  穿戴或卸下',640,695,15,gray,'center');
+    }
+    private raids(){
+        const g=this.game,s=g.save,t=g.time,c=this.ctx,lv=stats(s).lv,open=epicReady(s,lv);
+        this.fillScreen('#050b19eb');this.motes(58,'#ffcd84',t);
+        this.txt('史诗讨伐',55,63,38,ivory,'left',870,true);
+        this.txt('转职职业  Lv. 50  开放',258,70,19,gold,'left',670);
+        this.txt(heroes[s.hero].name+'    Lv. '+lv,884,62,20,ivory,'right',750);
+        this.button('gear',914,39,139,46,'装备  U',false,18);
+        this.button('road',1067,39,158,46,'返回  Esc',false,18);
+        for(let i=0;i<3;i++){
+            const x=48+401*i,y=118,w=382,center=x+w/2,co=['#de9cff','#9ebfff','#ffb46b'][i];
+            const hot=g.hoverX>x&&g.hoverX<x+w&&g.hoverY>y&&g.hoverY<612;
+            this.box(x,y,w,497,this.grad(0,y,0,497,'#1c273f','#0f192c','#091122'),hot||i===g.epicIndex?gold:'#776550',15);
+            c.save();c.beginPath();c.rect(x+5,y+10,w-10,298);c.clip();
+            const bg=this.img[['wood','mine','abyss'][i]];
+            c.globalAlpha=.45;c.drawImage(bg,x-132,y,650,360);c.globalAlpha=1;
+            this.rect(x,y,w,308,this.grad(0,y,0,308,'#030a1cb0','#0b10251a','#0f192cff'));
+            this.light(center,284,183,co+'66');this.oval(center,393,126,15,'#02091ac4');
+            c.translate(center,395);c.scale(1.43,1.43);
+            beast(c,this.img,66+i,{action:'idle',phase:t/2.4%1,time:t});c.restore();
+            this.txt(regions[i],center,154,20,co,'center',800,true);
+            this.txt(enemyName(66+i),center,440,27,ivory,'center',850,true);
+            this.txt(['蛛网围猎','晶潮合拢','熔火追猎'][i]+'    ·    击败 '+s.gear.wins[i]+' 次',center,480,17,co,'center');
+            this.line(x+39,509,w-78);
+            this.button('raid'+i,x+45,535,w-90,54,open?'发起讨伐':'转职后 50 级开放',open&&g.epicIndex===i,20);
+            this.reg('raid'+i,x,y,w,410);
+        }
+        this.txt('每次胜利必得 1 件装备     ·     神器 85%     /     传奇 15%',640,650,20,gold,'center',760,true);
+        this.txt('防具和武器随机归属八个转职职业，首饰通用。可重复挑战，不改变普通副本进度。',640,686,16,gray,'center');
     }
     private jobs(){
         const g=this.game,s=g.save,id=g.job,base=roots[s.hero],t=g.time,lv=stats(s,base).lv;
@@ -433,9 +586,9 @@ export class Paint {
         this.txt('Lv. ' + st.lv, 40, 249, 24, gold, 'left', 800, true);
         this.txt(h.kind, 137, 250, 18, '#e1eaff');
         this.rect(40, 275, 254, 5, '#34425b');
-        this.rect(40, 275, 254 * (st.lv >= 30 ? 1 : st.xp / needed(st.lv)), 5, '#ffda8f');
+        this.rect(40, 275, 254 * (st.lv >= maxLevel ? 1 : st.xp / needed(st.lv)), 5, '#ffda8f');
         this.txt('经验', 40, 299, 15, gray);
-        this.txt(st.lv >= 30 ? '已满级' : st.xp + ' / ' + needed(st.lv), 294, 299, 15, gray, 'right');
+        this.txt(st.lv >= maxLevel ? '已满级' : st.xp + ' / ' + needed(st.lv), 294, 299, 15, gray, 'right');
         this.txt('生命', 40, 344, 18, gray);
         this.txt(st.hp, 90, 344, 25, ivory, 'left', 700, true);
         this.txt('攻击', 182, 344, 18, gray);
@@ -458,6 +611,8 @@ export class Paint {
         this.button('upgrade', 39, 632, 255, 53, st.rank >= 15 ? '已满阶' : '强  化', false, 23);
         const usable=jobOrder.filter(n=>unlockedJob(s,n));
         this.reg('hero'+usable[(usable.indexOf(id)+1)%usable.length],365,120,348,478);
+        this.button('gear',365,68,145,44,'装备   U',false,18);
+        this.button('epics',522,68,181,44,'史诗讨伐   L',false,18);
         this.line(397, 641, 286);
         this.button('bones',349,650,110,44,g.bones?'隐藏  B':'骨架  B',false,16);
         this.button('practice',470,650,116,44,'训练场  G',false,16);
@@ -641,23 +796,23 @@ export class Paint {
             }else if(!ex)this.txt(n===3?powers[r]:n===6?'首 领':'封 印',x,y-54,15,done?gold:co,'center',750);
         });
         this.line(72,601,731);
-        this.txt(ex?'击败熔冠君王后，挑战沉睡的巢核。':'左岔任选一路  ·  右岔集齐双印  ·  菱形标记为秘境入口',437,630,17,ivory,'center');
+        this.txt(ex?'击败三首狱獒后，挑战沉睡的巢核。':'左岔任选一路  ·  右岔集齐双印  ·  菱形标记为秘境入口',437,630,17,ivory,'center');
         c.restore();
         this.box(47,167,781,492,null,'#baa177',12);
         this.box(849,167,383,492,this.grad(0,167,0,492,'#1c2b41','#0e182b','#081325'),'#947e5c',12);
-        const foe=[13,14,19,20,25,22,66,28,31,33,35,36,37,67,46,51,55,62,64,65,68,69][i];
+        const foe=captains[i];
         this.txt(stageCode(i)+'    '+titles[i],1040,205,26,ivory,'center',800,true);
         this.light(1040,310,119,co+'56');
         this.oval(1040,372,100,10,'#060d20bb');
         c.save();c.translate(1040,373);const z=boss?.82:.91;c.scale(z,z);
         beast(c,this.img,foe,{action:'idle',phase:t/2.4%1,time:t});c.restore();
-        this.txt(routeType(i)+'   ·   '+(boss?enemyName(foe):routeHints[j]),1040,403,18,co,'center',700);
+        this.txt('副本首领   ·   '+enemyName(foe),1040,403,18,co,'center',700);
         this.line(870,428,341);
         if(side){
             const rid=vaultReward(i),unsealed=vaultOpen(s,i),won=s.relics[rid];
             this.icon(relics[rid][1],880,449,50,true);
             this.txt(vaultNames[vaultIndex(i)]+'   ·   '+relics[rid][0],949,460,18,ivory,'left',750,true);
-            this.txt(won?'已收取遗物':unsealed?'秘境已开启':s.waypoints[vaultIndex(i)]?'入口已记录':'入口未点亮',949,490,15,won?gold:gray);
+            this.txt('首领 '+enemyName(vaultFoes[vaultIndex(i)][1])+'  ·  '+(won?'已收取遗物':unsealed?'已开启':s.waypoints[vaultIndex(i)]?'入口已记录':'入口未点亮'),949,490,15,won?gold:gray);
             if(unsealed)this.button('vault',879,514,322,42,'传送至秘境    R',false,17);
             else this.txt((hasPower(s,r)?'寻找入口':'需要'+powers[r])+'  ·  '+portals[vaultIndex(i)][2],1040,536,16,gray,'center');
         }else{
@@ -972,8 +1127,8 @@ export class Paint {
                 }
             }
             const ranged = m.mode==='shoot'||m.mode==='fly';
-            const wind=m.boss?.58:windTime(m.id);
-            const charge=m.boss?m.cd:m.wind, casting=charge>0&&charge<=wind||m.anim>0;
+            const wind=m.id>=66?.58:windTime(m.id);
+            const charge=m.id>=66?m.cd:m.wind, casting=charge>0&&charge<=wind||m.anim>0;
             const wait=!casting&&(m.stun>0||m.pace<.03);
             const phase=casting ? m.anim>0 ? 1-.66*clamp(m.anim/.36,0,1) : .34*(1-charge/wind) : m.age/(wait?2.4:.72)%1;
             c.scale(h/160,h/160);
@@ -991,7 +1146,7 @@ export class Paint {
                 if (m.wind > 0)
                     this.txt('!  '+moveOf(m.id)[0], x, py - 20, 17, '#ffcf7b', 'center', 800);
                 else if(m.elite)
-                    this.txt('精英 · '+enemyName(m.id),x,py-16,16,'#ffd78a','center',800);
+                    this.txt((m===b.captain?'首领 · ':'精英 · ')+enemyName(m.id),x,py-16,16,'#ffd78a','center',800);
                 else if (Math.abs(x - b.x) < 300)
                     this.txt(enemyName(m.id), x, py - 14, 14, '#ffefe1', 'center', 600);
             }
@@ -1106,11 +1261,12 @@ export class Paint {
         }
         else {
             const m = b.boss;
-            if(m.cd>0&&m.cd<=.58)this.txt(['散射弹幕',moveOf(m.id)[0],'跃击'][m.pattern%3],664,110,19,'#ffc787','center',700);
-            this.txt(enemyName(m.id), 662, 39, 25, ivory, 'center', 850, true);
+            if(m.id<66&&m.wind>0)this.txt(moveOf(m.id)[0],664,110,19,'#ffc787','center',700);
+            if(m.id>=66&&m.cd>0&&m.cd<=.58)this.txt(['散射弹幕',moveOf(m.id)[0],'跃击'][m.pattern%3],664,110,19,'#ffc787','center',700);
+            this.txt((b.epic?'史诗  ·  ':!b.training?'副本首领  ·  ':'')+enemyName(m.id), 662, 39, 25, ivory, 'center', 850, true);
             this.box(407, 62, 510, 19, '#270d18', '#eeaf80');
             this.rect(412, 66, 500 * m.hp / m.max, 11, this.grad(0, 66, 0, 11, '#ff875b', '#b52c3f'));
-            if(!b.training)for(const frac of [.3,.48,.72]){
+            if(!b.training)for(const frac of m.id>=66?[.3,.48,.72]:[.55]){
                 const x=412+500*frac;
                 this.rect(x-1,65,2,13,'#37161e');
                 this.diamond(x,62,4,m.hp>m.max*frac?gold:'#764750');
@@ -1155,7 +1311,8 @@ export class Paint {
                 else label+='剩余 '+n+' 只'+(rune?'   ·   高台符印未亮':room.rune?'   ·   符印已亮':'');
             }else label+=guard?'击败精英  '+b.mobs.filter(m=>m.elite&&!m.hp).length+' / 2':'进入光门  ›';
             if(b.vault)label=b.sealed||(!b.region&&b.x<720)?powerUse[b.region]:
-                guard?'击败守卫   ·   '+enemyName(guard.id):'进入光门   ·   '+relics[vaultReward(i)][0];
+                guard?'击败首领   ·   '+enemyName(guard.id):'进入光门   ·   '+relics[vaultReward(i)][0];
+            if(b.captain&&b.captain.hp>0&&!b.vault)this.txt('首领  ·  '+enemyName(b.captain.id),640,133,15,gold,'center',700);
             this.txt(label+action,640,105,17,b.ready||room?.clear?'#92ffe2':ivory,'center',700);
             // Keep a distant ambush visible, even when the hero camps the exit.
             if(room&&!room.clear||guard&&b.x>b.map.decks[guard.deck].x){
@@ -1229,18 +1386,18 @@ export class Paint {
         }
         else if (g.screen === 'pause') {
             this.txt('暂停冒险', 640, 159, 36, ivory, 'center', 850, true);
-            this.txt(b?.training?'训练场  ·  '+enemyName(g.target):b?.vault?'秘境  ·  '+vaultNames[vaultIndex(s.stage)]:stageCode(s.stage) + '    ' + titles[s.stage], 640, 248, 22, gold, 'center', 700);
+            this.txt(b?.epic?'史诗讨伐  ·  '+enemyName(66+b.region):b?.training?'训练场  ·  '+enemyName(g.target):b?.vault?'秘境  ·  '+vaultNames[vaultIndex(s.stage)]:stageCode(s.stage) + '    ' + titles[s.stage], 640, 248, 22, gold, 'center', 700);
             this.button('resume', 435, 300, 410, 65, '继续冒险', true);
             (['musicOn','effectsOn','voicesOn'] as const).forEach((k,i)=>{
                 this.button(k,353+i*194,389,184,55,['音乐','音效','英文语音'][i]+'  '+(s.sound&&s[k]?'开':'关'),false,19);
             });
-            this.button(b?.vault?'return':'home', 435, 468, 410, 55, b?.vault?(g.parent?'返回原关卡':'返回地图'):'返回大世界');
+            this.button(b?.vault?'return':'home', 435, 468, 410, 55, b?.epic?'返回史诗讨伐':b?.vault?(g.parent?'返回原关卡':'返回地图'):'返回大世界');
             this.txt('离开将放弃当前未结算的奖励', 640, 566, 16, gray, 'center');
         }
         else if (b) {
-            const win = b.finished === 1, stage = s.stage, lv = stats(s).lv;
-            this.txt(win ? (b.vault?'秘境探明':stage === 20 ? '王冠陨落 · 三章通关' : stage === 21 ? '旧巢已平定' : '关卡胜利') : '挑战失败', 640, 162, 35, gold, 'center', 900, true);
-            this.txt((b.veteran?'强敌   ·   ':'')+(b.vault?vaultNames[vaultIndex(stage)]:stageCode(stage) + '    ' + titles[stage]), 640, 243, 22, ivory, 'center', 700);
+            const win = b.finished === 1, stage = b.stage, lv = stats(s).lv;
+            this.txt(win ? (b.epic?'史诗讨伐成功':b.vault?'秘境探明':stage === 20 ? '狱火熄灭 · 三章通关' : stage === 21 ? '旧巢已平定' : '副本通关') : '挑战失败', 640, 162, 35, gold, 'center', 900, true);
+            this.txt((b.veteran?'强敌   ·   ':'')+(b.epic?enemyName(66+b.region):b.vault?vaultNames[vaultIndex(stage)]:stageCode(stage) + '    ' + titles[stage]), 640, 243, 22, ivory, 'center', 700);
             if (win&&b.vault) {
                 this.icon(relics[vaultReward(stage)][1],605,267,70,true);
             }else if(win){
@@ -1254,6 +1411,19 @@ export class Paint {
             this.txt(b.cfg.name + '   Lv. ' + g.lastLevel + (lv > g.lastLevel ? '   →   Lv. ' + lv + '    升级！' : ''), 640, 442, 24, lv > g.lastLevel ? '#99ffcf' : gold, 'center', 700, true);
             if(g.questNote)this.txt(g.questNote,640,484,17,'#9af6d6','center',650);
             else if(points(s)>0)this.txt('可分配 '+points(s)+' 点战技  ·  返回营地按 H 学习',640,484,17,'#9af6d6','center',650);
+            const best=g.bestDrop;
+            if(best>=0){
+                const co=tones[quality(best)],j=owner(best);
+                this.box(323,612,634,75,'#071224f6',co,9);
+                this.gearIcon(j,slotOf(best),341,622,54,quality(best));
+                this.txt(grades[quality(best)]+'  '+itemName(best)+'  ·  '+(j===12?'通用':heroes[j].name),410,637,19,co,'left',750,true);
+                this.txt('共掉落 '+b.drops.length+' 件'+(b.salvaged?'   ·   重复已折合 '+b.salvaged+' 金币':'   ·   已存入装备库'),410,664,15,gray);
+                if(!g.parent)this.button('gear',785,626,153,46,'装备库   U',false,17);
+            }
+            if(b.epic){
+                this.button('home',354,516,235,60,'返回史诗讨伐');
+                this.button('play',610,516,316,60,'再次挑战   Enter',true);return;
+            }
             if(b.vault){
                 this.button('return',489,516,win?302:211,60,g.parent?'返回原关卡':'返回地图',win);
                 if(!win)this.button('play',720,516,190,60,'再次挑战',true);
@@ -1271,7 +1441,7 @@ export class Paint {
     background() {
         const b = this.game.battle, g = this.game;
         const {x,y,w,h}=this.v;
-        if (!b || g.screen === 'home' || g.screen === 'help' || g.screen === 'journey')
+        if (!b || g.screen==='gear'||g.screen==='epics'||g.screen === 'home' || g.screen === 'help' || g.screen === 'journey')
             return {name:'hall',x,y,w,h};
         const a=b.map.arena;
         const name = a ? ['wood','mine','abyss','wood'][b.region] : ['canopy','cavern','inferno'][b.region];
@@ -1302,6 +1472,8 @@ export class Paint {
         else if(bg.name==='hall') this.hall();
         else if(withBackground) c.drawImage(this.img[bg.name],bg.x,bg.y,bg.w,bg.h);
         if (g.screen === 'home' || g.screen === 'help')this.home();
+        else if(g.screen==='gear')this.wardrobe();
+        else if(g.screen==='epics')this.raids();
         else if(g.screen==='jobs')this.jobs();
         else if(g.screen==='forge')this.forge();
         else if(g.screen==='book')this.book();
@@ -1315,8 +1487,9 @@ export class Paint {
             this.modal();
         }
         if (g.ttl > 0) {
-            this.box(405, 100, 470, 53, '#081426ef', '#b89a66');
-            this.txt(g.notice, 640, 126, 18, ivory, 'center', 650);
+            const toastY=g.screen==='gear'?23:100;
+            this.box(405, toastY, 470, 53, '#081426ef', '#b89a66');
+            this.txt(g.notice, 640, toastY+26, 18, ivory, 'center', 650);
         }
         if (v.portrait) {
             this.fillScreen('#030816ed');
