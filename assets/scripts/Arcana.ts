@@ -103,7 +103,7 @@ export function glints(c:C,img:Art,p:number,r:number,n:number,seed:number,pull=f
   stamp(c,img,159,cos(a)*l,sin(a)*l-12*p,size,size,a*.17,.92,true)
  }
 }
-// Distinct choreography per ability, in Q E R T Y order. Position in rig space,
+// Distinct choreography per ability, in the default Q W E R T order. Position in rig space,
 // final dimensions, travel after release, angular travel, and drawing layer.
 type Cue=[number,number,number,number,number,number,number,number]
 const casts:Cue[]=[

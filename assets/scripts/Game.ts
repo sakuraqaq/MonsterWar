@@ -1,9 +1,9 @@
 import {district,districts,ladder,nearest,parentGate,skillLevels,entryLevel,armorAt} from './Dungeons';
 import {codeFor,slotOf,quality,owner,epicReady,equip,optimize,receive,maxGrade,wearable,enhance,enhancement,recipe,materials} from './Gear';
 import { Battle, Command, Input } from './Battle';
-import { isArena, points, titles, regionId, fresh, Save, heroes, stats, clamp, W, H } from './Content';
+import { isArena, points, titles, regionId, fresh, Save, heroes, keysPC, slotKeys, defaultBar, stats, clamp, W, H } from './Content';
 import { canVisit,requirement,dungeonId,supplies,pathSupplies,progress,stageCode,capacity,migrate,grantRoute,relics,
-    vaultOpen,vaultIndex,hasVault,portals,vaultReward,hasPower,powers,powerStage,powerUse } from './Content';
+    vaultOpen,vaultIndex,hasVault,portals,vaultReward,hasPower,powers,powerStage,powerUse,windRune } from './Content';
 import {World,Place,gates,shops,places,homeX,baseJobs,jobOrder,trials,trialHint,passedTrial,roots,branches,
     restoreJobs,transfer,activeTrial,unlockedJob} from './World';
 import {roomView} from './Rooms';
@@ -17,7 +17,11 @@ type Rect = {
     h: number;
     action: string;
 };
-const bindings: Record<string, Command> = { KeyA: 'left', ArrowLeft: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump', KeyJ: 'atk', KeyK: 'q', KeyQ: 'q', KeyR:'r', KeyT:'t', KeyY:'y', Digit1:'q', Digit2:'e', Digit3:'r', Digit4:'t', Digit5:'y', KeyL: 'e', KeyE: 'e', ShiftLeft: 'dash', ShiftRight: 'dash' };
+const bindings:Record<string,Command>={
+    ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',
+    Space:'jump',KeyC:'jump',KeyX:'atk'
+};
+keysPC.forEach((letter,i)=>bindings['Key'+letter]=slotKeys[i]);
 export class Game {
     inspectCam:number|null=null;
     view=fitWindow(W,H);
@@ -127,15 +131,18 @@ export class Game {
         this.battle.inv=Math.max(this.battle.inv,1);
         this.battle.announce('原路返回  ·  继续远征');
     }
-    private equip(){
-        const s=this.save,kit=s.kits[s.hero],id=this.chosen,slot=kit.indexOf(id);
-        if(!s.relics[id])return this.toast('尚未获得这枚遗物');
+    private equip(id=this.chosen){
+        const s=this.save,kit=s.kits[s.hero],slot=kit.indexOf(id);
+        if(id===windRune){
+            if(!hasPower(s,0))return this.toast('通关腐根密室或当前职业达到 9 级后解锁');
+        }else if(!s.relics[id])return this.toast('尚未获得这枚遗物');
         if(slot>=0)kit.splice(slot,1);
         else {
-            if(kit.length>=capacity(s))return this.toast('槽位已满，请先卸下一枚遗物');
+            if(kit.length>=capacity(s))return this.toast('槽位已满，请先卸下一枚遗物或符文');
             kit.push(id);this.sfx('up');
         }
         this.persist();
+        if(id===windRune)this.toast(slot<0?'已装配踏风符文  ·  空中可再跳一次':'已卸下踏风符文  ·  恢复单次跳跃');
     }
     slowMotion=false;
     practice(id:number){
@@ -236,8 +243,10 @@ export class Game {
     constructor(public storage: Pick<Storage, 'getItem' | 'setItem'>, public sound: (s: string) => void, public music: (v: boolean, volume: number, voices: boolean, effects: boolean) => void) {
         try {
             const data = JSON.parse(storage.getItem(slot) || 'null');
-            if (data && data.rank?.length === 12 && data.xp?.length === 12 && data.skills?.length===12 && data.skills.every((v:number[])=>v.length===5&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=3)) && titles[data.stage] && heroes[data.hero])
+            if (data && data.rank?.length === 12 && data.xp?.length === 12 && data.skills?.length===12 && data.skills.every((v:number[])=>v.length===5&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=3)) && titles[data.stage] && heroes[data.hero]){
                 this.save = migrate(data);
+                if('stars' in data)this.persist();
+            }
         }
         catch { }
         restoreJobs(this.save);
@@ -304,13 +313,14 @@ export class Game {
         } else if (b.finished === 1 && b.vault) {
             s.clearedVaults[vaultIndex(i)]=true;
             const id=vaultReward(i);
-            this.gain=s.relics[id]?'秘境已探索':'获得遗物  ·  '+relics[id][0]+'    营地按 C 装配';
+            this.gain=s.relics[id]?'秘境已探索':'获得遗物  ·  '+relics[id][0]+'    营地按 J 装配';
             s.relics[id]=true;
         } else if (b.finished === 1) {
             const r=regionId(i);
             if(!s.completed[i]){
-                if(i<21&&i%7===0)this.gain='获得遗物  ·  '+relics[r*4][0]+'    营地按 C 装配';
-                if(i%7===3)this.gain='学会'+powers[r]+'  ·  '+(b.chambers?['空中按空格第三跳','空中 Shift 延长冲刺','空中按 G 震击地面'][r]:powerUse[r]);
+                if(i<21&&i%7===0)this.gain='获得遗物  ·  '+relics[r*4][0]+'    营地按 J 装配';
+                if(i===powerStage(0))this.gain='解锁踏风符文  ·  营地按 J 后按 R 装配二段跳';
+                else if(i%7===3)this.gain='学会'+powers[r]+'  ·  '+(b.chambers&&r===2?'空中按 V 震击地面':powerUse[r]);
                 if(i===6)this.gain='击败铁甲卫  ·  全职业开启第三个遗物槽';
             }
             grantRoute(s,i);
@@ -430,14 +440,19 @@ export class Game {
         }
         if(a==='relic'){
             this.previous=this.screen;
-            this.chosen=s.kits[s.hero][0]??Math.max(0,s.relics.indexOf(true));
+            this.chosen=s.kits[s.hero].find(n=>n!==windRune)??Math.max(0,s.relics.indexOf(true));
             this.go('relic');return;
         }
+        if(a==='runeSource'&&this.screen==='relic')return this.atlas(powerStage(0));
+        if(a==='windRune'&&this.screen==='relic')return this.equip(windRune);
         if(a==='back'){this.go(this.previous);return}
         if(a.startsWith('item')){this.chosen=Number(a.slice(4));return}
         if(a==='locate'||(a==='equip'&&!s.relics[this.chosen]))
             return this.atlas(this.chosen%4?22+Math.floor(this.chosen/4)*3+this.chosen%4-1:Math.floor(this.chosen/4)*7);
         if(a==='equip')return this.equip();
+        if(a==='resetBar'&&this.screen==='book'){
+            s.bars[s.hero]=defaultBar();this.persist();this.toast('已恢复默认技能键位');return;
+        }
         if(a==='resetSkills'){
             s.skills[s.hero]=[1,0,0,0,0];this.persist();this.toast('已返还技能点');return
         }
@@ -478,7 +493,7 @@ export class Game {
             switch (a) {
                 case 'auto':
                     s.auto = !s.auto;
-                    this.toast(s.auto ? '自动普攻已开启' : '长按普攻或 J 键攻击');
+                    this.toast(s.auto ? '自动普攻已开启' : '按住 X 连续普攻');
                     this.persist();
                     break;
                 case 'sound':
@@ -529,17 +544,19 @@ export class Game {
                     break;
             }
     }
+    get bookRow(){
+        const dy=this.hoverY-123;
+        return this.hoverX>=369&&this.hoverX<=1224&&dy>=0&&dy<455&&dy%91<81?Math.floor(dy/91):-1;
+    }
     key(code: string, down: boolean, repeat = false) {
         if (down)
             this.listen();
-        const binding=(k:string):Command=>this.battle?.chambers&&['KeyW','ArrowUp'].includes(k)?'up':
-            this.battle?.chambers&&['KeyS','ArrowDown'].includes(k)?'down':bindings[k];
-        const key=binding(code);
+        const key=bindings[code];
         if (!down) {
             this.heldCodes.delete(code);
             if (key) {
-                // Releasing a secondary binding must not release a held arrow.
-                this.keys[key] = Array.from(this.heldCodes).some(k => binding(k) === key);
+                // Releasing C must not release a held Space, and vice versa.
+                this.keys[key] = Array.from(this.heldCodes).some(k => bindings[k] === key);
             }
             return;
         }
@@ -606,9 +623,9 @@ export class Game {
         }
         if(this.screen==='road'){
             this.heldCodes.add(code);
-            if(code==='Space')this.world.jump();
+            if(key==='jump')this.world.jump();
             const actions:Record<string,string>={KeyV:'difficulty',KeyI:'roster',KeyT:'jobs',KeyG:'practice',
-                KeyZ:'sideGate',KeyM:'journey',KeyC:'relic',KeyH:'book',KeyN:'guide',KeyE:'interact',Enter:'interact',KeyR:'camp'};
+                KeyZ:'sideGate',KeyM:'journey',KeyJ:'relic',KeyH:'book',KeyN:'guide',KeyE:'interact',Enter:'interact',KeyR:'camp'};
             if(actions[code])this.act(actions[code]);
             return;
         }
@@ -623,8 +640,8 @@ export class Game {
             if(this.battle?.chambers){
                 if(code==='KeyH'){this.battle.drink();return}
                 if(code==='Enter'){this.battle.travel(this.battle.nextRoom);return}
-                if(code==='KeyG'&&this.battle.ground<0){this.act('down');return}
-            }else if(code==='ArrowDown'||code==='KeyS'){this.act('down');return}
+            }else if(code==='ArrowDown'&&this.battle?.atPortal){this.act('down');return}
+            if(code==='KeyV'&&this.battle!.ground<0){this.battle!.dive();return}
             if(this.battle!.training){
                 if(code==='BracketLeft'||code==='BracketRight')this.act(code==='BracketLeft'?'opponent-':'opponent+');
                 if(code==='KeyZ')this.act('slomo');
@@ -635,11 +652,10 @@ export class Game {
                     this.battle!.press(key);
                 this.keys[key] = true;
             }
-            if (code === 'KeyF')
-                this.act('auto');
+            if (code === 'KeyO')this.act('auto');
         }
         else if (this.screen === 'home') {
-            if(code==='KeyC')this.act('relic');
+            if(code==='KeyJ')this.act('relic');
             if(code==='KeyV')this.act('difficulty');
             if(code==='KeyH')this.act('book');
             if(code==='KeyG')this.act('practice');
@@ -654,7 +670,7 @@ export class Game {
         else if(this.screen==='journey'){
             if(code==='KeyM')this.act('home');
             if(code==='KeyX')this.act('mode');
-            if(code==='KeyC')this.act('relic');
+            if(code==='KeyJ')this.act('relic');
             if(code==='Enter')this.act('depart');
             if(code==='KeyN')this.act('track');
             if(code==='KeyR')this.act('suggest');
@@ -664,13 +680,26 @@ export class Game {
             if(step[code])this.selectDungeon(this.listed[clamp(this.listed.indexOf(this.focus)+step[code],0,this.listed.length-1)]);
         }
         else if(this.screen==='relic'){
+            if(code==='KeyR')this.act('windRune');
             if(code==='Enter')this.act('equip');
-            if(code==='KeyC')this.act('back');
+            if(code==='KeyJ')this.act('back');
             const by:Record<string,number>={ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4};
             if(by[code])this.act('item'+((this.chosen+by[code]+12)%12));
         }
         else if(this.screen==='book'){
-            if(code==='KeyG')this.act('practice');
+            if(code==='Enter')this.act('practice');
+            const target=slotKeys.findIndex(k=>k===key);
+            if(target>=0){
+                const row=this.bookRow;
+                if(row<0)return this.toast('先将鼠标移到要换键的战技上');
+                const bar=this.save.bars[this.save.hero],from=bar.indexOf(row);
+                if(from!==target){
+                    [bar[target],bar[from]]=[bar[from],bar[target]];
+                    this.persist();
+                    this.toast(heroes[this.save.hero].skills[row][0]+'  ·  已放到 '+keysPC[target]+' 键');
+                }
+                return;
+            }
             if(code==='KeyH')this.act('home');
             if(code.startsWith('Digit')&&Number(code.slice(5))>=1&&Number(code.slice(5))<=5)this.act('learn'+(Number(code.slice(5))-1));
         }
@@ -746,7 +775,7 @@ export class Game {
             return;
         if(this.inspectCam!==null){
             const down=(code:string)=>this.heldCodes.has(code);
-            const dir=Number(down('ArrowRight')||down('KeyD'))-Number(down('ArrowLeft')||down('KeyA'));
+            const dir=Number(down('ArrowRight'))-Number(down('ArrowLeft'));
             this.inspectCam=clamp(this.inspectCam+dir*dt*720,0,this.battle!.map.length-roomView);
             return;
         }

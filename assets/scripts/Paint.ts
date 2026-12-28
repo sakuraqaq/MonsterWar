@@ -6,9 +6,9 @@ import {penetration,materials,mineralColors,chances,enhancement,recipe} from './
 import {slots,grades,tones,quality,codeFor,slotOf,owner,itemName,attributes,suits,basics,wearable,maxLevel,maxGrade,epicReady} from './Gear';
 import {residents,townWidth,roadWidth,roadEnd,areaName,places,gates,jobOrder,branches,roots,unlockedJob,trialHint,trials,activeTrial} from './World';
 import {field,impact,projectile,forecast,stamp,spells} from './Arcana';
-import {canVisit,requirement,powers,powerUse,hasPower,hasVault,vaultOpen,vaultReward,
+import {canVisit,requirement,powers,powerUse,hasPower,windRune,canDoubleJump,hasVault,vaultOpen,vaultReward,
     vaultIndex,vaultNames,relics,capacity,resonates,sigils,bonds,portals,awakened,echoes,
-    keysPC,skillTime,points,routeType,terrainNames} from './Content';
+    keysPC,keyFor,slotKeys,skillTime,points,routeType,terrainNames} from './Content';
 import {moveOf,windTime} from './Tactics';
 import {PoseMixer} from './Skeleton';
 import {puppet} from './Puppet';
@@ -98,7 +98,7 @@ export class Paint {
     diamond(x: number, y: number, r: number, col = gold) { this.poly([x, y - r, x + r, y, x, y + r, x - r, y], col); }
     line(x: number, y: number, w: number, col = '#d9bb82') {
         this.rect(x, y, w, 1, this.grad(x, y, w, 0, col + '00', col, col + '00'));
-        this.diamond(x + w / 2, y, 3, col);
+        if(this.game.screen!=='result')this.diamond(x + w / 2, y, 3, col);
     }
     reg(a: string, x: number, y: number, w: number, h: number) {
         this.game.controls.push({ action: a, x, y, w, h });
@@ -115,7 +115,7 @@ export class Paint {
         this.box(x, y, w, h, main ? this.grad(x, y, 0, h, hot ? '#ffffff' : '#ffedb5', '#eec479', '#be8541') : this.grad(x, y, 0, h, hot ? '#436181' : '#283957', '#111b32'), main ? '#fff0b9' : '#b69b77', 10);
         c.restore();
         this.box(x + 4, y + 4, w - 8, h - 8, null, main ? '#965e31' : '#ae997760', 7);
-        if (main) {
+        if (main && this.game.screen!=='result') {
             this.diamond(x + 25, y + h / 2, 5, '#855124');
             this.diamond(x + w - 25, y + h / 2, 5, '#855124');
         }
@@ -332,7 +332,7 @@ export class Paint {
             for(const gate of gates){
                 if(gate.x<start||gate.x>=start+roadWidth)continue;
                 const x=left+16+236*(gate.x-start)/roadWidth;
-                this.diamond(x,138,6,!canVisit(s,gate.stage)?'#646f86':s.completed[gate.stage]?gold:'#a6ffec');
+                this.oval(x,138,4,4,canVisit(s,gate.stage)?'#a6ffec':'#646f86');
             }
             const x=left+16+236*(w.x-start)/roadWidth;
             this.poly([x-5,121,x,131,x+5,121],ivory);
@@ -342,14 +342,14 @@ export class Paint {
         this.button('roster',left,652,126,45,'职业  I',false,17);
         this.button('jobs',left+137,652,140,45,'转职  T',false,17);
         this.button('book',end-259,652,125,45,'战技  H',false,17);
-        this.button('relic',end-124,652,124,45,'遗物  C',false,17);
+        this.button('relic',end-124,652,124,45,'遗物符文 J',false,16);
         if(!s.platform&&!w.aim&&p&&hasVault(p.stage)){
             const id=dungeonId(p.stage,true);
             this.button('sideGate',490,589,300,46,'Z    秘境  '+stageCode(id)+'  '+dungeonName(id),false,16);
         }
         if(w.aim)this.button('stopWalk',493,645,294,55,'停止寻路   Esc',false,19);
         else if(label)this.button('interact',490,645,300,55,'E    '+label,!!p&&(p.stage<0||canVisit(s,p.stage)),19);
-        else this.txt('方向键移动    Shift 疾跑    E 互动    N 寻路',640,674,17,ivory,'center',700);
+        else this.txt('方向键移动   C / 空格跳跃   E 互动   N 寻路',640,674,17,ivory,'center',700);
     }
     private gearIcon(j:number,p:number,x:number,y:number,w:number,q=0,alpha=1){
         const c=this.ctx,armor=q>=3&&p<6&&!!suits[j];
@@ -660,7 +660,7 @@ export class Paint {
             const x=39+i*55,r=s.skills[id][i];
             c.save();c.globalAlpha=r?1:.34;this.icon(icon,x,397,46,true);c.restore();
             this.oval(x+23,420,23,23,null,r?gold:'#697284',1.3);
-            this.txt(keysPC[i],x+23,459,15,r?ivory:gray,'center',750);
+            this.txt(keyFor(s,i),x+23,459,15,r?ivory:gray,'center',750);
             if(this.reg('book',x,394,52,80))this.txt(name,164,486,16,gold,'center',700);
         });
         this.button('book',39,501,255,48,'战技研习  H    ·    '+points(s)+' 点',points(s)>0,18);
@@ -675,7 +675,7 @@ export class Paint {
         this.line(397, 641, 286);
         this.button('bones',349,650,110,44,g.bones?'隐藏  B':'骨架  B',false,16);
         this.button('practice',470,650,116,44,'训练场  G',false,16);
-        this.button('relic',597,650,130,44,'遗物  C',s.relics.some(Boolean)&&!s.kits[id].length,18);
+        this.button('relic',597,650,130,44,'遗物符文 J',s.relics.some(Boolean)&&!s.kits[id].length,16);
         // Selection rail
         const ox = 797;
         // The native menu capsule can occupy the last two header slots.
@@ -775,18 +775,18 @@ export class Paint {
         this.line(52,105,1176);
         const labels=['壹','贰','叁','肆','伍']
         this.light(203,350,262,h.tint+'33');
-        const k=clamp(Math.floor((g.hoverY-123)/91),0,4),phase=(t%2)/1.22;
+        const k=Math.max(0,g.bookRow),phase=(t%2)/1.22;
         c.save();c.translate(185,514);c.scale(1.76,1.76);
         puppet(c,this.img,s.hero,{action:phase>=1?'idle':('skill'+(k+1)) as Action,phase:phase%1,time:t,skeleton:g.bones})
         c.restore();
         this.txt('演示  /  '+h.skills[k][0],197,552,21,gold,'center',750,true);
-        this.button('practice',66,598,261,61,'训练场    G',true,23);
+        this.button('practice',66,598,261,61,'训练场   Enter',true,23);
         h.skills.forEach(([name,icon,,kind,desc],i)=>{
             const y=123+i*91,r=s.skills[s.hero][i],x=369,cd=skillTime(s,i,r);
             this.box(x,y,855,81,i===k?'#20314eeb':'#0b1629e1',i===k?'#b69765':'#495269',6);
             this.rect(x+3,y+9,3,63,spells[s.hero*5+i].main);
             this.icon(icon,x+15,y+12,56);
-            this.txt(keysPC[i],x+20,y+60,16,ivory,'center',850);
+            this.txt(keyFor(s,i),x+20,y+60,16,ivory,'center',850);
             this.txt(name,x+89,y+25,22,ivory,'left',750,true);
             this.txt(['起手','进阶','连携','强攻','终结'][i],x+263,y+25,15,h.tint,'left',690);
             this.txt(desc,x+89,y+56,16,gray);
@@ -799,9 +799,15 @@ export class Paint {
             else if(r<3)this.button('learn'+i,x+689,y+16,149,49,(r?'强化':'学习')+'   '+(i+1),points(s)>0,18);
             else this.txt('已精通',x+765,y+40,19,gold,'center',650);
         });
-        this.button('resetSkills',1048,600,174,51,'重置分配',false,18);
+        this.button('resetSkills',1054,592,170,43,'重置技能点',false,16);
+        this.button('resetBar',1054,645,170,43,'恢复默认键位',false,16);
         this.txt('每升 3 级获得 1 点。升阶使战技伤害提高 12%，冷却缩短 4%。',373,611,17,ivory);
-        this.txt('按数字 1 – 5 分配技能点。重置可免费返还。训练场开放全部技能。',373,646,16,gray);
+        this.txt('鼠标移到战技上，按下方字母换键。数字 1 – 5 分配技能点。',373,646,16,gray);
+        keysPC.forEach((letter,i)=>{
+            const x=374+i*52+(i>=6?20:0),skill=s.bars[s.hero][i],on=skill===g.bookRow&&skill>=0;
+            this.box(x,667,46,32,skill<0?'#081426':on?'#563c1d':'#203653',on?gold:skill<0?'#33455d':'#61869f',5);
+            this.txt(letter,x+23,683,16,on?gold:skill<0?'#8597af':ivory,'center',750);
+        });
     }
     journey(){
         const g=this.game,c=this.ctx,s=g.save,st=stats(s),t=g.time,r=g.chapter,id=g.focus,co=colors[r];
@@ -833,8 +839,8 @@ export class Paint {
             this.rect(x+85,y+13,1,38,col+'66');
             this.txt(dungeonName(n),x+102,y+21,19,can||on?ivory:'#a0aebe','left',780,true);
             this.txt(hint,x+102,y+46,14,can?gray:'#8696ab');
-            const state=!can?'未开放':g.suggested===n?'推荐':won?'已通关':n>=22?'秘境':'可进入';
-            this.txt(state,x+318,y+32,15,!can?'#93a1b7':g.suggested===n?gold:co,'right',710);
+            const state=!can?'未开放':won?'已通关':g.suggested===n?'推荐':n>=22?'秘境':'可进入';
+            this.txt(state,x+318,y+32,15,!can?'#93a1b7':!won&&g.suggested===n?gold:co,'right',710);
         });
         this.txt('副本进度    '+ladder.filter(n=>cleared(s,n)).length+' / 31',44,656,17,co,'left',700);
         if(armorAt(entryLevel(g.suggested))>pen){
@@ -862,7 +868,7 @@ export class Paint {
         this.txt(rule,1001,396,22,gold,'center',800,true);
         this.txt(s.platform?tip:roomHint(id,tip),1001,427,16,ivory,'center');
         const prompt=id>=22?'秘境遗物   ·   '+relics[vaultReward(gate)][0]:
-            id===6?'首胜开启第三个遗物槽':gate%7===3?'探索能力   ·   '+powers[r]:
+            id===3?'踏风符文   ·   按 J 装配后可二段跳':id===6?'首胜开启第三个遗物槽':gate%7===3?'探索能力   ·   '+powers[r]:
             id===0?'职业首胜必得本职业武器':done?'已完成   ·   可再次挑战':'首次通关可获得额外经验';
         const products=(s.platform?pathSupplies:supplies)[ladder.indexOf(id)];
         this.txt(prompt,1001,454,15,co,'center');
@@ -881,9 +887,16 @@ export class Paint {
         const kit=s.kits[s.hero],slots=capacity(s),own=s.relics[id],on=kit.includes(id),match=resonates(kit,col);
         const palette=['#ffaf86','#ffd88e','#83f5d1','#c9b3ff'],hue=palette[col],stage=r*7+Math.max(0,col-1);
         this.fillScreen('#040b1ae9');
-        this.txt('遗物共鸣',48,54,35,ivory,'left',850,true);
-        this.txt('已收集   '+s.relics.filter(Boolean).length+' / 12',250,56,18,gold);
-        this.txt('全职业共享收藏   ·   每个职业独立装配',464,56,17,gray);
+        this.txt('遗物与符文',53,40,30,ivory,'left',850,true);
+        this.txt('已收集遗物   '+s.relics.filter(Boolean).length+' / 12',55,75,16,gray);
+        const active=canDoubleJump(s),available=hasPower(s,0);
+        this.box(275,17,728,72,active?'#143532':'#101f35',active?'#77e7bf':'#536379',9);
+        this.icon(21,289,27,52,true);
+        this.txt('踏风符文',356,39,21,active?'#95ffde':ivory,'left',800);
+        this.txt(active?'已装配  ·  空中再跳一次':available?'二段跳  ·  未装配':'二段跳  ·  未解锁',475,40,17,active?'#95ffde':gold,'left',680);
+        this.txt(available?'当前职业占用 1 个遗物槽，不计入共鸣':'通关腐根密室，或当前职业达到 9 级',356,69,15,gray);
+        if(available)this.button('windRune',790,28,194,50,active?'卸下符文   R':'装配符文   R',!active,17);
+        else this.button('runeSource',790,28,194,50,'查看副本',false,17);
         this.button('back',1032,31,194,46,'返 回     Esc',false,18);
         this.line(44,99,1186);
         sigils.forEach((name,k)=>{
@@ -905,10 +918,10 @@ export class Paint {
         for(let k=0;k<3;k++){
             const x=263+180*k,j=kit[k];
             if(j!=null){
-                this.reg('item'+j,x,608,171,47);
-                this.icon(relics[j][1],x,611,39,true);
+                this.reg(j===windRune?'windRune':'item'+j,x,608,171,47);
+                this.icon(j===windRune?21:relics[j][1],x,611,39,true);
             }
-            this.txt(j!=null?relics[j][0]:k<slots?'空槽':'黑铁巢庭',x+52,632,17,j!=null?ivory:gray);
+            this.txt(j===windRune?'踏风符文':j!=null?relics[j][0]:k<slots?'空槽':'黑铁巢庭',x+52,632,17,j!=null?ivory:gray);
         }
         this.box(844,122,382,543,this.grad(0,122,0,543,'#253249','#0a1428'),'#a89067',12);
         this.light(1035,228,158,hue+'56');
@@ -925,21 +938,20 @@ export class Paint {
         this.txt(bonds[col],1035,490,18,ivory,'center');
         this.txt((own?'获得于  ':'前往  ')+stageCode(dungeonId(stage,!!col))+'   '+(col?vaultNames[vaultIndex(stage)]+' 秘境':titles[stage]+' 首胜'),1035,546,16,gray,'center');
         this.button(own?'equip':'locate',875,579,320,58,own?(on?'卸 下    Enter':'装 配    Enter'):'在地图中查看',!on,21);
-        this.txt('方向键选择    ·    Enter 装卸',54,692,16,gray);
+        this.txt('方向键选遗物    Enter 装卸    R 装卸符文',54,692,16,gray);
         this.txt((awakened(s)?'共鸣已激活':'同列两枚激活')+'    ·    '+echoes[s.hero],1224,692,17,awakened(s)?gold:ivory,'right',700);
     }
     private mixers=new WeakMap<Battle,PoseMixer>();
-    hero(b: Battle, ghost = false) {
+    hero(b: Battle) {
         const c = this.ctx, id = b.save.hero, air = b.ground < 0;
         const stride = b.stride/tau%1, airborne=air?clamp((b.vy+824)/1740,0,1):-1;
         const k = (b.time-b.poseStart)/b.poseDuration;
         let action:Action = 'idle', phase = (b.time%2.4)/2.4;
-        if(ghost||b.dash>0){action='dodge';phase=ghost?.45:clamp(1-b.dash/.19,0,1)}
-        else if(k<1){action=b.lastPose;phase=k}
+        if(k<1){action=b.lastPose;phase=k}
         else if(air){action='jump';phase=airborne}
         else if(b.run>.04){action='run';phase=stride}
         c.save();
-        if(!ghost){
+        {
             c.translate(b.x,b.y);c.scale(b.face,1);
             c.save();c.scale(heroScale[id],heroScale[id]);
             if (b.inv>0 && Math.floor(b.inv*17)%2) c.globalAlpha=.61;
@@ -956,9 +968,9 @@ export class Paint {
             c.restore();
         }
         c.scale(battleZoom,battleZoom);
-        if(!ghost&&!this.mixers.has(b))this.mixers.set(b,new PoseMixer());
+        if(!this.mixers.has(b))this.mixers.set(b,new PoseMixer());
         puppet(c,this.img,id,{action,phase,time:b.time,speed:air?0:b.run,stride,airborne,
-            land:b.landing,injury:clamp(b.hurt/.17,0,1),variant:b.chain,skeleton:!ghost&&this.game.bones,fx:!ghost},ghost?undefined:this.mixers.get(b));
+            land:b.landing,injury:clamp(b.hurt/.17,0,1),variant:b.chain,skeleton:this.game.bones,fx:true},this.mixers.get(b));
         c.restore();
     }
     private roomBackdrop(b:Battle,cam:number){
@@ -1331,7 +1343,7 @@ export class Paint {
                     this.diamond(x,y-35-j*73,10,col);
                 }
                 if(b.region===2)stamp(c,this.img,153,440,y,210,62,0,.98);
-                this.txt(b.region===1?'Shift    ››':'↓    坠焰',b.region===1?420:440,y-135,22,col,'center',800);
+                this.txt(b.region===1?'X   破晶':'V   坠焰',b.region===1?420:440,y-135,22,col,'center',800);
             }
         }
         if((b.barrier||b.warden)&&!b.training){
@@ -1441,15 +1453,6 @@ export class Paint {
                     this.txt(enemyName(m.id), x, py - 14, 14, '#ffefe1', 'center', 600);
             }
         }
-        for (const f of b.fx)
-            if (f.kind === 'trail') {
-                c.save();
-                c.globalAlpha = f.life * 1.7;
-                c.translate(f.x, f.y);
-                c.scale(f.dx, 1);
-                this.hero(b,true);
-                c.restore();
-            }
         if (b.hp > 0&&!drawn){drawThrough(b.lane);this.hero(b)}
         drawThrough(Infinity);
         for (const s of b.shots) {
@@ -1460,7 +1463,7 @@ export class Paint {
             c.restore();
         }
         for (const f of b.fx) {
-            if(f.kind==='text'||f.kind==='trail')continue;
+            if(f.kind==='text')continue;
             const {kind,x,y,r,dx,dy,label}=f,k=f.life/f.dur,p=1-k;
             c.save();
             c.globalAlpha=Math.min(1,k*2.4);
@@ -1506,54 +1509,53 @@ export class Paint {
         this.hud(b);
     }
     private shortcuts(b:Battle){
-        const c=this.ctx,s=this.game.save,y=652;
-        this.box(355,608,570,100,'#060e1fe0','#b19669',10);
-        this.box(360,613,560,90,null,'#d6b27238',7);
-        this.txt('方向键 / WASD   走位     空格   跳跃',38,646,16,ivory,'left',650,true);
-        this.txt('J   普攻      Shift   闪避'+(b.cool[5]>0?'  '+b.cool[5].toFixed(1):''),38,679,16,gray,'left',650,true);
-        this.txt('F   自动普攻       Esc   暂停',1240,646,16,ivory,'right',650,true);
-        this.txt('F2   看场景     B   骨架     H   恢复药',1240,679,16,gray,'right',650,true);
-        const key=(x:number,k:string,ready:boolean)=>{
-            this.box(x-37,y-36,24,21,'#0a1428',ready?gold:'#617084',4);
-            this.txt(k,x-25,y-25,14,ready?gold:gray,'center',800);
-        };
+        const c=this.ctx,s=this.game.save,bar=s.bars[s.hero];
+        const jump=canDoubleJump(s)?'踏风二段跳':'跳跃';
+        this.txt((b.chambers?'方向键  移动':'← →  移动')+'     C / 空格  '+jump,34,634,16,ivory,'left',650,true);
+        this.txt('X  普攻     O  自动普攻     Esc  暂停',34,673,16,gray,'left',650,true);
+        this.txt(b.chambers?'H  恢复药     F2  看场景':b.training?'[   ]  切换对手     Z  慢放':'↓  进入秘境     B  骨架',1246,634,16,ivory,'right',650,true);
+        this.txt('营地按 H 调整技能键位',1246,673,16,gray,'right',650,true);
+        this.box(359,593,562,119,'#071122ee','#aa9065',10);
         let hint='';
-        for(let j=0;j<5;j++){
-            const [name,icon]=b.cfg.skills[j],r=b.rank(j),x=411+91*j,cd=b.cool[j];
-            const hot=this.reg('pad'+keysPC[j].toLowerCase(),x-39,y-37,79,87);
-            if(hot)this.light(x,y,56,'#ffd98664');
-            c.save();
-            if(!r)c.globalAlpha=.38;
-            this.icon(icon,x-27,y-27,54);
-            c.restore();
-            if(cd>0||!r){
-                const frac=r?clamp(cd/skillTime(s,j,r),0,1):1;
-                this.box(x-27,y-27,54,54,'#030b1a70',null,6);
-                this.rect(x-25,y+25-50*frac,50,50*frac,'#04081795');
-                this.txt(cd?cd.toFixed(1):b.st.lv<skillLevels[j][0]?'Lv.'+skillLevels[j][0]:'未学',x,y+2,cd?18:14,ivory,'center',750,true);
-                if(cd)this.rect(x-24,y+24,48*(1-frac),2,spells[s.hero*5+j].edge);
+        keysPC.forEach((key,i)=>{
+            const x=369+(i%6)*91+(i>=6?12:0),y=i<6?601:655,j=bar[i];
+            const hot=this.reg('pad'+slotKeys[i],x,y,85,48);
+            const rank=j>=0?b.rank(j):0,cd=j>=0?b.cool[j]:0;
+            const ink=hot?gold:j<0?'#374962':rank?'#947954':'#4a627f';
+            this.box(x,y,85,48,hot?'#31435b':j<0?'#0c1829':'#1c2b40',ink,6);
+            this.txt(key,x+17,y+24,18,hot?ivory:j<0?'#95a6bc':rank?gold:gray,'center',800,true);
+            if(j<0){
+                this.rect(x+46,y+23,14,2,'#41526a');
+                if(hot)hint=key+'   空槽    ·    在营地按 H 设置战技';
+                return;
             }
-            key(x,keysPC[j],!!r);
-            this.txt(name,x,692,14,r?ivory:'#939eaf','center',700);
-            if(hot)hint=r?b.cfg.skills[j][4]:'Lv. '+skillLevels[j][0]+' 开放  ·  在营地按 H 学习';
-        }
-        const x=868,ready=b.potions>0&&b.potionTime<=0;
-        this.rect(819,627,1,62,'#eac18565');
-        const hot=this.reg('drink',x-39,y-37,78,87);
-        this.box(x-27,y-27,54,54,this.grad(x,y-27,0,54,'#512333','#190f23'),hot?'#fff3b8':ready?gold:'#695464',6);
-        c.save();if(!ready)c.globalAlpha=.46;
-        this.oval(x,y+5,15,16,this.grad(x-11,y-8,21,28,'#ff987b','#d02740','#700f26'),'#ffe3ba',1.5);
-        this.box(x-6,y-17,12,9,'#902138','#ffd394',2);
-        this.box(x-8,y-21,16,6,'#e5ad67','#ffe4a2',2);
-        this.rect(x-2,y-3,4,16,ivory);this.rect(x-8,y+3,16,4,ivory);
-        c.restore();
-        if(b.potionTime>0)this.txt(Math.ceil(b.potionTime),x,y+5,18,ivory,'center',800,true);
-        key(x,'H',ready);
-        this.txt('恢复药 ×'+b.potions,x,692,14,ready?ivory:gray,'center',700);
-        if(hot)hint='回复 34% 生命，冷却 25 秒  ·  清理精英房补 1 瓶，上限 3 瓶';
+            const [name,icon,,,desc]=b.cfg.skills[j];
+            c.save();if(!rank)c.globalAlpha=.42;
+            this.icon(icon,x+36,y+3,42);
+            c.restore();
+            if(cd>0||!rank){
+                const frac=rank?clamp(cd/(b.training?1.25:skillTime(s,j,rank)),0,1):1;
+                this.box(x+36,y+3,42,42,'#030b1a72',null,5);
+                this.rect(x+38,y+43-38*frac,38,38*frac,'#04081790');
+                this.txt(cd>0?cd.toFixed(1):b.st.lv<skillLevels[j][0]?'Lv.'+skillLevels[j][0]:'未学',x+57,y+25,cd>0?16:13,ivory,'center',800,true);
+            }
+            if(hot)hint=name+'   ·   '+(rank?desc:'Lv. '+skillLevels[j][0]+' 开放，在营地按 H 学习');
+        });
+        if(b.chambers){
+            const ready=b.potions>0&&b.potionTime<=0,hot=this.reg('drink',836,655,75,48);
+            this.box(836,655,75,48,hot?'#543341':'#2c2032',hot?gold:ready?'#bd7768':'#614757',6);
+            this.txt('H',850,679,17,ready?gold:gray,'center',800);
+            c.save();if(!ready)c.globalAlpha=.46;
+            this.oval(878,682,12,13,this.grad(867,671,21,24,'#ff987b','#d02740','#700f26'),'#ffe3ba',1.5);
+            this.box(872,663,12,7,'#b98350','#ffe4a2',2);
+            this.rect(876,675,4,14,ivory);this.rect(871,680,14,4,ivory);c.restore();
+            if(b.potionTime>0)this.txt(Math.ceil(b.potionTime),878,683,16,ivory,'center',800,true);
+            this.txt(b.potions,902,690,14,ivory,'center',700);
+            if(hot)hint='恢复药  ·  回复 34% 生命，冷却 25 秒。清理精英房补 1 瓶。';
+        }else this.txt('X  普攻',872,679,15,gold,'center',700);
         if(hint){
-            this.box(365,555,550,39,'#081428f2','#a78859');
-            this.txt(hint,640,575,16,ivory,'center');
+            this.box(350,542,580,39,'#081428f2','#a78859');
+            this.txt(hint,640,562,16,ivory,'center',700);
         }
     }
     hud(b: Battle) {
@@ -1700,7 +1702,7 @@ export class Paint {
             this.txt('连  击',1224,220+shift,17,ivory,'right',800);
             this.rect(1226-109*b.chainTime/2,239+shift,109*b.chainTime/2,3,gold)
         }
-        if(b.snare>0||b.reflect>0||b.dodgeReward>0)this.txt(b.dodgeReward>0?'反击就绪':b.reflect>0?'弹体反射':'减速',274,99,15,'#bcf5ee','center',700);
+        if(b.snare>0||b.reflect>0)this.txt(b.reflect>0?'弹体反射':'减速',274,99,15,'#bcf5ee','center',700);
         const task=branches(s.hero).find(j=>s.trials[j]===1&&roots[j]===s.hero&&trials[j][0]===i);
         if(!b.training&&!b.vault&&!b.epic&&task!==undefined){
             this.box(21,155,354,62,'#071425d9','#aa8751');
@@ -1711,34 +1713,8 @@ export class Paint {
             this.txt(trialHint(task,s.platform),36,199,15,ivory);
         }
         if(b.atPortal&&vaultOpen(s,i))this.button('down',495,518,290,49,'↓   进入'+vaultNames[vaultIndex(i)],false,19);
-        if(hasPower(s,2)&&b.ground<0)this.button('down',1109,545,131,45,b.chambers?'坠焰   G':'坠焰   ↓',false,18);
-        if(b.chambers){this.shortcuts(b);return}
-        this.txt('←  →   移动     ↑   '+(hasPower(s,0)?'踏风三段跳':'跳跃 / 二段跳'),38,644,16,ivory,'left',650);
-        this.txt('J   普攻     Shift   闪避'+(b.cool[5]>0?'  '+b.cool[5].toFixed(1):''),38,678,16,gray);
-        this.txt('B   骨架     F   自动普攻',1240,643,16,ivory,'right',650);
-        this.txt(b.training?'[  /  ]   切换训练对手':'Esc    暂停冒险',1240,677,16,gray,'right');
-        for(let j=0;j<5;j++){
-            const [name,icon]=b.cfg.skills[j],r=b.rank(j),px=416+j*112,py=637,cd=b.cool[j];
-            const hot=this.reg('pad'+keysPC[j].toLowerCase(),px-47,py-42,94,106);
-            this.oval(px,py,35,35,'#080f20ef',hot?'#fff2a1':r?gold:'#5b6374',2);
-            c.save();if(!r)c.globalAlpha=.26;
-            this.icon(icon,px-31,py-31,62,true);c.restore();
-            if(cd>0||!r){
-                this.oval(px,py,31,31,'#040812b8');
-                if(cd){
-                    c.beginPath();c.arc(px,py,33,-pi/2,-pi/2+tau*(1-cd/(b.training?1.25:skillTime(s,j,r))));
-                    c.strokeStyle=spells[s.hero*5+j].edge;c.lineWidth=3;c.stroke();
-                }
-                this.txt(cd?cd.toFixed(1):st.lv<skillLevels[j][0]?'Lv.'+skillLevels[j][0]:'未学',px,py,cd?18:15,ivory,'center',750)
-            }
-            this.box(px-42,py-37,26,24,'#111729',r?gold:'#657a96',4);
-            this.txt(keysPC[j],px-29,py-25,15,r?gold:gray,'center',800);
-            this.txt(name,px,691,16,r?ivory:'#a0abbb','center',700,true);
-            if(hot){
-                this.box(439,536,402,39,'#081428ef','#a78859');
-                this.txt(r?b.cfg.skills[j][4]:'Lv. '+skillLevels[j][0]+' 开放  ·  在营地按 H 学习',640,556,17,ivory,'center');
-            }
-        }
+        if(hasPower(s,2)&&b.ground<0)this.button('down',1109,545,131,45,'坠焰   V',false,18);
+        this.shortcuts(b);
     }
     modal() {
         const g = this.game, s = g.save, b = g.battle;
@@ -1748,7 +1724,16 @@ export class Paint {
         this.line(381, 203, 518);
         if (g.screen === 'help') {
             this.txt('冒险指南', 640, 161, 34, ivory, 'center', 850, true);
-            const rows = [['移动',g.save.platform?'← → 移动，↑ 跳跃，空中再按 ↑ 二段跳':'方向键走位，空格跳跃，清场后按 Enter 前进'],['战斗','按住 J 连击，Q E R T Y 或 1 – 5 施放战技'],['反击','Shift 闪避躲开攻击，短时间内下一击伤害提升'],['破阵',g.save.platform?'清场后落到符印上。出现红圈时跳跃或闪避':'踩蓝色机关停止陷阱，首领房踩金色符印解封'],['突围',g.save.platform?'击败两名金标精英。弹跳台自动起跳，可接二段跳':'紫色为物资库，红色为首领，清过的房间可返回'],['探索',g.save.platform?'M 选副本。跳上楼台点灯，关闭机关并获得护盾':'H 喝药，清理精英房补药，物资库可刷材料'],['养成','H 学战技，C 装遗物，U 穿装备，K 强化装备'],['难度','营地按 V 切换强敌模式，按 G 进入训练场']];
+            const rows = [
+                ['移动',s.platform?'← → 移动，C 或空格跳跃，↓ 进入秘境':'方向键移动，C 或空格跳跃，清场后按 Enter 前进'],
+                ['战斗','按住 X 普攻，按 O 切换自动普攻，空中按 V 坠焰'],
+                ['战技','Q W E R T Y 和 A S D F G 共 11 格，初始预留 6 格'],
+                ['换键','营地按 H，鼠标移到战技上，按目标技能键'],
+                ['破阵',s.platform?'清场后落到符印上，靠近晶壁按 X 击碎':'踩蓝色机关停止陷阱，首领房踩金色符印解封'],
+                ['探索',s.platform?'M 选副本，跳上楼台点灯，关闭机关并获得护盾':'H 喝药，清理精英房补药，物资库可刷材料'],
+                ['养成','H 学战技，J 装遗物，U 穿装备，K 强化装备'],
+                ['符文','按 J 后按 R 装配踏风符文，空中可再跳一次']
+            ];
             rows.forEach(([title, desc], i) => { this.txt(title, 364, 233 + i * 38, 19, gold, 'left', 700); this.txt(desc, 453, 233 + i * 38, 18, gray); });
             this.button('home', 480, 530, 320, 55, '我知道了', true);
         }
@@ -1770,12 +1755,12 @@ export class Paint {
                 const sec=Math.floor(b.elapsed),clock=Math.floor(sec/60)+' 分 '+sec%60+' 秒';
                 const detail=b.chambers?'清理 '+b.chambers.cells.filter(a=>a.cleared).length+' 间   /   物资库 '+b.branchClears+' 间':
                     b.vault?'取得遗物   '+relics[vaultReward(stage)][0]:'击败 '+enemyName(b.captain!.id);
-                this.line(430,274,420);
+                this.rect(430,274,420,1,'#ad916466');
                 this.txt(detail,640,302,22,gold,'center',780);
                 this.txt('用时  '+clock+'       受伤  '+b.damageTaken,640,332,16,gray,'center');
             }
             else
-                this.txt(b.output<1?'破甲不足，敌方减伤 '+reduction(b.output)+'%'+(g.parent?'  ·  返回大世界后按 U 换装':'  ·  按 U 换装再战'):b.epic?'注意预警，跳跃或闪避':b.chambers?roomHint(b.dungeon,encounters[b.dungeon][1]):encounters[b.dungeon][1], 640, 305, 21, gray, 'center');
+                this.txt(b.output<1?'破甲不足，敌方减伤 '+reduction(b.output)+'%'+(g.parent?'  ·  返回大世界后按 U 换装':'  ·  按 U 换装再战'):b.epic?'注意预警，提前走位或跳跃':b.chambers?roomHint(b.dungeon,encounters[b.dungeon][1]):encounters[b.dungeon][1], 640, 305, 21, gray, 'center');
             if(!win&&!g.parent&&b.output<1){
                 const farm=g.farming;
                 this.button('farm',442,328,396,40,'刷装备   F     '+stageCode(farm)+'  '+dungeonName(farm),false,17);

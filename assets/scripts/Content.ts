@@ -60,7 +60,7 @@ export const techniques: Skill[][] = [
  [['镜刃',17,baseCD[2],'mirror','穿透晶刃并在原地留下碎晶'],['棱光牢笼',18,baseCD[3],'prison','向中心聚怪并冻结'],['辰星坠落',19,baseCD[4],'starfall','晶刺从四方向目标汇聚']],
  [['后跃射',22,baseCD[2],'retreat','后跳拉开距离，连射三箭'],['猎人印记',23,baseCD[3],'mark','标记目标，四秒内增伤'],['暴雨箭幕',24,baseCD[4],'hail','向目标区域倾泻十二支箭']],
  [['裂冰矢',27,baseCD[2],'shatter','命中冻结的敌人追加冰爆'],['镜湖',28,baseCD[3],'lake','脚下生成持续冻结的冰阵'],['极光贯穿',29,baseCD[4],'aurora','贯穿前方并引发连锁冰刺']],
- [['登龙枪',32,baseCD[2],'vault','腾空挑枪，刷新一次跳跃'],['缚阵',33,baseCD[3],'hook','将前方敌人钩回并定身'],['百骑破军',34,baseCD[4],'cavalry','六道枪芒逐次贯穿前方']],
+ [['登龙枪',32,baseCD[2],'vault','腾空挑枪，将附近敌人挑飞'],['缚阵',33,baseCD[3],'hook','将前方敌人钩回并定身'],['百骑破军',34,baseCD[4],'cavalry','六道枪芒逐次贯穿前方']],
  [['碎甲重踏',37,baseCD[2],'break','震地并让周围目标易伤'],['鳞返',38,baseCD[3],'reflect','格挡来袭弹体并反射'],['炎龙俯冲',39,baseCD[4],'dragon','突进并在落点引发龙炎']],
  [['穿花',42,baseCD[2],'petal','闪身突刺，命中恢复生命'],['飞燕回锋',43,baseCD[3],'swallow','挑起近敌后再向下刺击'],['星河乱舞',44,baseCD[4],'galaxy','光枪追刺，最后一击贯穿']],
  [['引力井',47,baseCD[2],'well','持续吸引并灼伤周围敌人'],['相位迁移',48,baseCD[3],'phase','瞬移并在两端引爆奥术'],['雷暴核心',49,baseCD[4],'tempest','连续追踪雷击，击中则眩晕']],
@@ -70,14 +70,23 @@ export const techniques: Skill[][] = [
 heroes.forEach((h,i)=>{
     h.skills.push(...techniques[i]);
 });
-export const keysPC=['Q','E','R','T','Y'];
+export const keysPC=['Q','W','E','R','T','Y','A','S','D','F','G'] as const;
+export type SkillKey=Lowercase<typeof keysPC[number]>;
+export const slotKeys=keysPC.map(k=>k.toLowerCase() as SkillKey);
+export const defaultBar=()=>keysPC.map((_,i)=>i<5?i:-1);
+export const keyFor=(s:Save,skill:number)=>keysPC[s.bars[s.hero].indexOf(skill)];
+function readBar(value:unknown):number[]{
+    if(!Array.isArray(value)||value.length!==keysPC.length)return defaultBar();
+    const bar=Array.from(value,n=>Number.isInteger(n)&&n>=0&&n<5?n:-1);
+    return bar.filter(i=>i>=0).length===5&&[0,1,2,3,4].every(i=>bar.includes(i))?bar:defaultBar();
+}
 export const stageCode=(i:number)=>'Lv. '+entryLevel(i);
 export const regionId=(i:number)=>Math.floor(i/7);
 export const isArena=(i:number)=>i%7===6||i===21;
 export const isPath=(i:number)=>i<21&&(i%7===1||i%7===4);
 export const routeType=(i:number)=>isArena(i)?'首领':['歼灭','突围','伏击','破阵','险渡','围猎'][i%7];
 export const routeHints = [
-    '清除守卫，跃过断桥', '击破两道精英封锁', '留意身后的第二波', '跃上高台点亮符印', '连跳穿过碎裂栈道', '击败精英与援军',
+    '清除守卫，跃过断桥', '击破两道精英封锁', '留意身后的第二波', '跃上高台点亮符印', '逐台越过碎裂栈道', '击败精英与援军',
 ];
 export const terrainNames = ['缠根','晶刺','炎雨'];
 export const range = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -90,6 +99,7 @@ export function fresh() {
         waypoints:range(9).map(()=>false),
         relics:range(12).map(()=>false),
         kits:range(12).map(():number[]=>[]),
+        bars:heroes.map(defaultBar),
         hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,0,0,0,0]), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
 }
 export type Save = ReturnType<typeof fresh>;
@@ -194,7 +204,7 @@ const spans:Record<string,[number,number,string][]> = {
     raft:[[364,-34,'slide'],[270,-83,'floor']],
     lift:[[322,-38,'lift'],[280,-118,'floor']],
     shaft:[[270,-18,'floor'],[305,-87,'lift'],[280,-143,'fragile']],
-    vault:[[286,8,'spring'],[304,-209,'floor'],[272,-103,'fragile']]
+    vault:[[227,8,'spring'],[304,-209,'floor'],[272,-103,'fragile']]
 };
 // Second waves enter only after the opening patrol is dead. They can approach
 // from either side, even when the player has already reached the exit.
@@ -266,10 +276,10 @@ export function course(stage:number,practice=0) {
             const ledge=(u:number,h:number,width:number,type='ledge')=>{
                 const x=start+w*(mirrored?1-u:u);add(x-width/2,y-h,width,type);return x;
             };
-            const high=stage%7===3, offset=high?248:142+(i+stage)%4*20;
+            const high=stage%7===3, offset=high?166:132+(i+stage)%4*14;
             const x=ledge(.65,offset,258);
             if(high){
-                ledge(.32,145,235);
+                ledge(.32,112,235);
                 seal.rune=prize(x,y-offset-55,'rune',deck);
             }else{
                 if((i+stage)%3!==0)ledge(.29,126,218);
@@ -338,13 +348,16 @@ export function course(stage:number,practice=0) {
         checkDeck:cp, checkY:decks[cp].y, endY:decks[last].y,gate:length-108};
 }
 
-export const powers = ['踏风','穿晶','坠焰'];
-export const powerUse = ['空中再按 ↑ 使出第三跳','空中 Shift 延长冲刺，击碎晶壁','空中按 ↓ 震击地面，破除焰印'];
+export const powers = ['踏风符文','破晶','坠焰'];
+export const powerUse = ['沿树梢逐级上行，靠近边沿再起跳','靠近晶壁按 X 普攻击碎','空中按 V 震击地面，破除焰印'];
 export const vaultNames = ['风铃古树','悬叶廊桥','流萤深井','鸣晶隧道','碎镜阶梯','浮空棱柱','灰烬熔井','炉心回廊','赤铁天台'];
 export const vaultIndex=(i:number)=>regionId(i)*3+i%7;
 export const hasVault=(i:number)=>i>=0&&i<21&&i%7<3;
 export const powerStage=(r:number)=>r*7+3;
-export const hasPower=(s:Save,r:number)=>!!s.completed[powerStage(r)]||progress(s).lv>=entryLevel(powerStage(r))+2;
+export const hasPower=(s:Save,r:number,id=s.hero)=>!!s.completed[powerStage(r)]||progress(s,id).lv>=entryLevel(powerStage(r))+2;
+// The rune shares a slot with relics but never contributes to column resonance.
+export const windRune=12;
+export const canDoubleJump=(s:Save)=>s.kits[s.hero].includes(windRune)&&hasPower(s,0);
 export const vaultReward=(i:number)=>regionId(i)*4+1+i%7;
 export const vaultOpen=(s:Save,i:number)=>hasVault(i)&&canVisit(s,22+vaultIndex(i));
 export const vaultFoes = [[15,16],[14,18],[22,23],[34,27],[29,32],[33,34],[45,47],[51,56],[60,63]];
@@ -368,15 +381,15 @@ export function fitSkills(s:Save,j:number){
     }
 }
 export const sigils=['锋刃','圣佑','流风','星术'];
-export const bonds=['攻击力 +8%','生命上限 +9%','闪避冷却缩短 0.3 秒','战技伤害 +12%'];
+export const bonds=['攻击力 +8%','生命上限 +9%','普攻伤害 +12%','战技伤害 +12%'];
 export const relics:[string,number,string][]=[
     ['狼牙坠',11,'第 5 次连击起，伤害提高 15%'],
     ['古树年轮',51,'每次出战获得生命上限 18% 的护盾'],
-    ['萤羽',22,'精准闪避时回复 5% 生命'],
+    ['萤羽',22,'击败敌人时回复 3% 生命'],
     ['夜露',45,'击败敌人，所有战技冷却减少 0.6 秒'],
     ['碎星棱镜',16,'暴击率提高 7 个百分点'],
     ['晶脉之心',54,'所有生命回复效果提高 30%'],
-    ['逐光石',27,'闪避冷却缩短 0.35 秒'],
+    ['逐光石',27,'普攻间隔缩短 8%'],
     ['回响晶簇',48,'战技冷却缩短 10%'],
     ['斩王之齿',9,'对生命不足 35% 的敌人增伤 25%'],
     ['炉心勋章',37,'生命上限提高 14%'],
@@ -384,7 +397,7 @@ export const relics:[string,number,string][]=[
     ['日轮残片',56,'战技命中时额外造成 16% 伤害']
 ];
 export const capacity=(s:Save)=>s.completed[6]?3:2;
-export const resonates=(kit:number[],column:number)=>kit.filter(id=>id%4===column).length>=2;
+export const resonates=(kit:number[],column:number)=>kit.filter(id=>id!==windRune&&id%4===column).length>=2;
 export function grantRoute(s:Save,i:number){
     s.completed[i]=true;s.foundGates[i]=true;
     if(i<21&&i%7===0)s.relics[regionId(i)*4]=true;
@@ -396,6 +409,7 @@ export function migrate(data:Partial<Save>&{stars?:number[]}):Save {
     // Only the oldest saves lack explicit clear flags. Drop the retired rating on load.
     const {stars,...current}=data;
     const s={...fresh(),...current};
+    s.bars=heroes.map((_,j)=>readBar(data.bars?.[j]));
     s.gear=readGear(data.gear);
     if(!data.gear?.enhanced)migrateEnhancement(s.gear,s.rank);
     s.clearedVaults=range(9).map(n=>data.clearedVaults?.[n]===true||data.relics?.[Math.floor(n/3)*4+1+n%3]===true);
@@ -409,7 +423,7 @@ export function migrate(data:Partial<Save>&{stars?:number[]}):Save {
     s.completed.forEach((done,i)=>{if(done)grantRoute(s,i)});
     s.kits=range(heroes.length).map(i=>{
         const kit=data.kits?.[i];
-        return !Array.isArray(kit)?[]:kit.filter((n,j)=>Number.isInteger(n)&&s.relics[n]&&kit.indexOf(n)===j).slice(0,capacity(s));
+        return !Array.isArray(kit)?[]:kit.filter((n,j)=>Number.isInteger(n)&&(n===windRune?hasPower(s,0,i):s.relics[n])&&kit.indexOf(n)===j).slice(0,capacity(s));
     });
     // Existing players receive warp points for stages they already cleared.
     s.waypoints=range(9).map(j=>{
@@ -422,15 +436,15 @@ export function migrate(data:Partial<Save>&{stars?:number[]}):Save {
 
 // Optional, hand-built return routes. Each one opens with a physical mastery test.
 const vaultLayouts: Layout[] = [
-    [[720,151,360],[1270,280,340,'slide'],[1770,400,300],[2220,510,1190]],
-    [[745,140,310],[1260,300,285,'fragile'],[1730,230,270,'fragile'],[2210,355,280,'lift'],[2660,465,1240]],
-    [[790,135,290],[1280,475,255,'spring'],[1790,210,310],[2250,325,275,'slide'],[2750,510,1150]],
-    [[960,465,350],[1490,335,345,'lift'],[2050,455,1150]],
-    [[990,420,300],[1490,315,270,'fragile'],[1930,195,260,'fragile'],[2410,345,280,'fragile'],[2850,500,1250]],
-    [[1020,460,300],[1560,300,290,'slide'],[2070,425,290,'lift'],[2570,305,1120]],
-    [[800,540,305,'spring'],[1340,235,355],[1860,360,280,'fragile'],[2350,500,1200]],
-    [[860,520,315],[1340,395,285,'lift'],[1850,270,290,'slide'],[2340,405,255,'fragile'],[2760,480,1180]],
-    [[845,530,290,'fragile'],[1350,425,260,'spring'],[1850,160,285,'fragile'],[2350,300,300,'slide'],[2870,480,1220]]
+    [[735,420,260],[1110,285,250],[1480,151,360],[2030,280,340,'slide'],[2530,400,300],[2980,510,1190]],
+    [[750,416,275],[1150,280,270,'fragile'],[1550,140,310],[2065,300,285,'fragile'],[2535,230,270,'fragile'],[3015,355,280,'lift'],[3465,465,1240]],
+    [[755,428,245],[1125,280,265],[1520,135,290],[2010,475,255,'spring'],[2410,210,310],[2860,325,275,'slide'],[3360,510,1150]],
+    [[765,528,398],[1320,427,385,'lift'],[1900,455,1150]],
+    [[762,530,376],[1295,410,296,'fragile'],[1740,272,287,'fragile'],[2210,360,305,'fragile'],[2710,500,1250]],
+    [[777,526,423],[1324,430,322,'slide'],[1810,452,310,'lift'],[2280,378,1120]],
+    [[800,540,243,'spring'],[1160,279,370],[1720,360,304,'fragile'],[2210,500,1200]],
+    [[860,520,320],[1320,436,305,'lift'],[1750,379,326,'slide'],[2230,405,295,'fragile'],[2710,480,1180]],
+    [[845,530,290,'fragile'],[1300,425,245,'spring'],[1640,177,313,'fragile'],[2115,300,300,'slide'],[2590,480,1220]]
 ];
 export function vaultCourse(stage:number):ReturnType<typeof course>{
     const r=regionId(stage), id=vaultIndex(stage);

@@ -51,8 +51,7 @@ function rooms(b,branch=true){
   }
   const counter=m&&m.wind>0&&m.wind<.12&&['drain','echo','guard'].includes(moveOf(m.id)[1])&&
    Math.abs(m.x-b.x)<moveOf(m.id)[3]+20&&Math.abs(m.lane-b.lane)<62
-  if(b.inv<=0&&b.cool[5]<=0&&(shot||counter||trap&&trap.left<.1))b.press('dash')
-  else if(trap&&b.ground===0&&b.dash<=0)b.press('jump')
+  if(b.ground===0&&(shot||counter||trap))b.press('jump')
   if(m&&Math.abs(m.x-b.x)<b.cfg.range+50&&b.castUntil<b.time)
    for(let i=4;i>=0;i--)if(b.rank(i)&&!b.cool[i]){b.skill(i);break}
   b.tick(tick,input)
@@ -129,7 +128,7 @@ press('KeyM');press('Enter')
 const b=g.battle
 assert(b.chambers&&!b.boss)
 const before={time:b.time,x:b.x,cam:b.cam}
-press('F2');g.key('KeyD',true);step(90);g.key('KeyD',false)
+press('F2');g.key('ArrowRight',true);step(90);g.key('ArrowRight',false)
 assert(g.inspectCam>before.cam)
 assert.deepEqual({time:b.time,x:b.x,cam:b.cam},before)
 press('Escape');assert.equal(g.inspectCam,null)
@@ -140,7 +139,7 @@ press('Space');step(5);assert.equal(b.jumps,1)
 const kill=()=>{for(const m of b.mobs)if(b.active(m))b.hit(m,1e5);step(65)}
 kill()
 assert(b.captain.hp>0&&!b.finished&&b.chamber.cleared)
-b.x=b.exits.find(d=>d.to===3).x;g.key('KeyW',true);step(52);g.key('KeyW',false)
+b.x=b.exits.find(d=>d.to===3).x;g.key('ArrowUp',true);step(52);g.key('ArrowUp',false)
 assert(b.chamber.side)
 b.hp=Math.floor(b.st.hp/2)
 press('KeyH');assert.equal(b.potions,2)
@@ -175,7 +174,7 @@ trap.room=1
 const plate=trap.switchPlate
 trap.x=plate.x;trap.y=trap.lane=plate.y;trap.tick(tick,{})
 assert(!trap.switchPlate)
-console.log('Default controls, depth dodge, switch plate, clear gates, branch trial, no respawn or carry-over and classic mode OK')
+console.log('Default controls, depth movement, switch plate, clear gates, branch trial, no respawn or carry-over and classic mode OK')
 // Nine road gates provide a second entrance for room-mode vaults.
 const {gates}=require('../assets/scripts/World.ts')
 g.road();g.save.platform=false
@@ -227,9 +226,8 @@ const cover=new Battle(fresh(),0,noop,0,false,false,true)
 const wall=cover.chamber.obstacles[1]
 cover.x=wall.left-28
 cover.face=1
-cover.press('dash')
 for(let i=0;i<36;i++)cover.tick(tick,{right:true})
-assert.equal(cover.x,wall.left,'Dash must stop at the palisade')
+assert.equal(cover.x,wall.left,'Movement must stop at the palisade')
 cover.x=wall.left-100
 cover.shoot(wall.right+10,cover.lane-62,Math.PI,1200,25,'#fff','wave',8,false,false,cover.lane)
 cover.shoot(cover.x,cover.lane-62,0,1200,25,'#fff','arrow',8,true,true)
@@ -245,4 +243,4 @@ for(let i=0;i<120*7&&runner.x>=wall.left;i++){
  assert(!firstWall(cover.chamber.obstacles,runner.x,runner.lane,runner.x,runner.lane))
 }
 assert(runner.x<wall.left,'Pursuit must go around the palisade')
-console.log('Player dash, hostile wave, piercing arrow and enemy pursuit OK')
+console.log('Player movement, hostile wave, piercing arrow and enemy pursuit OK')

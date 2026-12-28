@@ -56,7 +56,7 @@ for(const i of [0,1,2,7,8,9,14,15,16]){
  for(let n=0;n<10;n++)receive(s.gear,codeFor(j,n,j?2:1))
  optimize(s,lv);for(const item of s.gear.worn[j])s.gear.enhanced[item]=Math.min(5,Math.floor(lv/6))
  const b=new Battle(s,i,noop,0,true),decks=b.map.decks,last=b.map.checkDeck
- let next=1,dipped=false,dashed=false
+ let next=1,dipped=false
  for(let frame=0;frame<120*150&&!b.finished;frame++){
     const d=decks[b.ground]
     let dir=1
@@ -65,8 +65,7 @@ for(const i of [0,1,2,7,8,9,14,15,16]){
        if(!dir&&d&&!dipped)b.press('jump')
        if(b.y<247&&!dipped){b.dive();dipped=true}
     }else if(b.sealed&&b.region===1){
-       if(b.x>345&&d)b.press('jump')
-       if(!d&&b.x>410&&!dashed){b.press('dash');dashed=true}
+       if(b.x>407&&d)b.press('atk')
     }else if(b.ground===last||next>last||b.ground>last&&b.x>=decks[last].x){
        next=last+1
        const m=b.near(1600)[0]
@@ -87,7 +86,6 @@ for(const i of [0,1,2,7,8,9,14,15,16]){
        if(d&&b.x>d.x+d.w-47)b.press('jump')
        else if(!d){
           dir=Math.abs(dx)>17?Math.sign(dx):0
-          if(b.dash<=0&&b.vy>=-100&&b.jumps<3&&(b.y>goal.y-14||dx>159))b.press('jump')
        }
     }
     b.tick(tick,{right:dir>0,left:dir<0})
@@ -132,10 +130,11 @@ g.act('hero4');assert.deepEqual(g.save.kits[4],[])
 const s=fresh()
 s.kits[0]=[2,6,7]
 check=new Battle(s,0,noop)
-assert.ok(Math.abs(check.dashTime-1.15)<.001)
+check.press('atk')
+assert.ok(Math.abs(check.attack-check.cfg.interval*.92)<.001)
 assert.equal(skillTime(s,0,1),3.6)
-check.hp=120;check.press('dash');check.hurtHero(20);assert.equal(check.hp,138)
-console.log('9 discovery flags, warp locks, pause, restore, rewards, all 12 relics, slots, healing, dodge and class loadout persistence OK')
+check.hp=120;check.hit(check.foes[0],9999);assert.equal(check.hp,120+Math.round(check.st.hp*.03))
+console.log('9 discovery flags, warp locks, pause, restore, rewards, all 12 relics, slots, healing, attack speed and class loadout persistence OK')
 // Same class and target, with and without a pair. No attack bonus from this column.
 for(const id of range(12)){
  const cast=(pair)=>{

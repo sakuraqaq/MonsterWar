@@ -5,10 +5,10 @@ import {dungeonId,canVisit,needed,requirement} from './Content';
 import {epicReady,rollGear,itemName,quality,tones,codeFor,materialDrop,materials,mineralColors} from './Gear';
 import {beastBones} from './Beasts';
 import {modeFor,moveOf,windTime,reach} from './Tactics';
-import {skillTime,resonates,vaultCourse,powerUse,hasPower,hasVault,portals,vaultIndex,awakened} from './Content';
+import {SkillKey,slotKeys,skillTime,resonates,vaultCourse,powerUse,canDoubleJump,hasPower,hasVault,portals,vaultIndex,awakened} from './Content';
 import {battleZoom,heroScale,strideLength,bowRelease,volleyRelease,volleyStep} from './Tracks';
 import { course, Save, heroes, stats, clamp, enemyName, regionId, colors, W, ClassDef } from './Content';
-export type Command = 'up'|'down'|'left' | 'right' | 'jump' | 'atk' | 'q' | 'e' | 'r' | 't' | 'y' | 'dash';
+export type Command = 'up'|'down'|'left' | 'right' | 'jump' | 'atk' | SkillKey;
 export type Input = Partial<Record<Command, boolean>>;
 export type Effect = {
     channel:number;
@@ -168,7 +168,7 @@ export class Battle {
         this.lane=this.y=entry.y+door.dy*52;
         this.map.decks[0].y=this.lane;
         this.ground=0;this.face=this.x>dst.width*.5?-1:1;
-        this.vx=this.vy=this.strafe=this.buffer=this.dash=this.jumps=this.attack=0;
+        this.vx=this.vy=this.strafe=this.buffer=this.jumps=this.attack=0;
         this.cam=this.cameraTarget();
         this.pending=-1;this.castUntil=this.time;this.inv=.7;
         this.enteredAt=this.time;this.volleyAt=this.time+2.7;
@@ -279,10 +279,9 @@ export class Battle {
     guard = 0;
     inv = 0;
     hurt = 0;
-    dash = 0;
-    cool = [0,0,0,0,0,0];
+    cool = [0,0,0,0,0];
     room=0; reflect=0; snare=0; landing=0;
-    combo=0; chainTime=0; dodgeReward=0; castUntil=0;
+    combo=0; chainTime=0; castUntil=0;
     pending=-1; bufferedUntil=0;
     get veteran(){return !this.training&&this.save.veteran}
     get training(){return this.practice!==0}
@@ -305,13 +304,12 @@ export class Battle {
     diving=false;
     private diveAt=0;
     get wall(){return this.region===1?535:602}
-    get dashTime(){return 1.8-(this.kit.includes(6)?.35:0)-(resonates(this.kit,2)?.3:0)}
     dive(){
         if(this.finished||this.ground>=0||this.diving||this.time<this.diveAt||
            this.time<this.castUntil||!hasPower(this.save,2))return;
-        this.diving=true;this.vy=1160;this.dash=this.buffer=0;
+        this.diving=true;this.vy=1160;this.buffer=0;
         this.effect('rush',this.x,this.y-68,108,'#ff9c49',.33,1);
-        this.sfx('dash');
+        this.sfx('rush');
     }
     private breakWall(){
         this.sealed=false;
@@ -440,12 +438,12 @@ export class Battle {
             if (boss&&!this.chambers)this.boss = f;
         }
         if(this.chambers){
-            if(!this.dungeon)this.announce('W / S  绕过路障，利用掩体挡住直射攻击');
+            if(!this.dungeon)this.announce('↑ / ↓  绕过路障，利用掩体挡住直射攻击');
             return;
         }
         if(vault)this.announce(powerUse[this.region]);
         else if(!practice&&!this.boss)
-            this.announce(['击败守卫  ·  跃过断桥','击败两名金标精英','小心伏兵  ·  留意身后','清场并触碰高台符印','连跳越险  ·  击败两名精英','围猎精英  ·  躲开地面预警'][stage%7]);
+            this.announce(['击败守卫  ·  跃过断桥','击败两名金标精英','小心伏兵  ·  留意身后','清场并触碰高台符印','逐台越险  ·  击败两名精英','围猎精英  ·  躲开地面预警'][stage%7]);
         if (this.boss&&!practice&&this.boss.id<66)this.announce('副本首领  ·  '+enemyName(this.boss.id)+'    '+moveOf(this.boss.id)[0]);
         else if (this.boss&&!practice)
             this.announce(['跳起避开蛛网，注意幼体', '晶刺会沿地面蔓延', '保持移动，避开追踪火柱', '当心连续两次跃击'][this.region]);
@@ -482,18 +480,12 @@ export class Battle {
         this.text(this.x, this.y - 142*this.stature, '+' + n, '#91ffab');
     }
     hurtHero(n: number, force = false, groundStrike=false) {
-        if(!force && this.dash>0 && this.dodgeReward<=0) {
-            if(this.kit.includes(2))this.heal(this.st.hp*.05);
-            this.dodgeReward=.75;this.attack=0;this.cool[5]=.45;
-            this.text(this.x,this.y-167*this.stature,'精准闪避  ·  反击','#76ffe0',20);
-            this.sfx('block');
-        }
         if ((this.inv > 0 && !force) || this.finished)
             return;
         if(this.epic&&!force)n=Math.round(n*4.2);
         if(this.veteran&&!force)n=Math.max(Math.round(n*1.48),Math.round(this.st.hp*(this.boss?.145:.11)));
         if(!force)n=Math.round(n*(1-this.st.gear.resist/100));
-        // Marked ground attacks crack shields. An actual dodge still avoids the entire hit.
+        // Marked ground attacks crack shields.
         const shieldCap=groundStrike&&!this.training?.55:this.chambers&&this.inBossRoom?.80:1;
         const absorb=force?0:Math.min(this.guard,Math.floor(n*shieldCap));
         this.guard -= absorb;
@@ -522,7 +514,6 @@ export class Battle {
         if(this.rule===2&&m===this.captain&&this.foes.some(f=>f!==m&&f.hp>0&&this.active(f)))mult*=.42;
         if(this.rule===10&&(this.runeNeeded||this.barrier?.rune&&!this.barrier.rune.got))mult*=.62;
         if(m.mark>0)mult*=1.4;
-        if(this.dodgeReward>0&&mult>.5){mult*=2.25;this.dodgeReward=0}
         if(mult>.35){this.combo=this.chainTime>0?this.combo+1:1;this.chainTime=2}
         const kit=this.kit;
         if(kit.includes(0)&&this.combo>=5)mult*=1.15;
@@ -588,6 +579,7 @@ export class Battle {
         if (m.hp === 0) {
             m.death = .48;
             this.kills++;
+            if(kit.includes(2))this.heal(this.st.hp*.03);
             // Summons are never equipment sources, even when spawned by an epic boss.
             const paid=!this.training&&(!this.epic||m===this.captain);
             if(paid){
@@ -666,7 +658,7 @@ export class Battle {
         this.shoot(x, y, a + angle, kind === 'fire' ? 650 : arrow ? 1120 : 895, dmg, color, kind, r, true, pierce,this.lane,m);
     }
     normal(manual: boolean) {
-        if (this.time<this.castUntil || this.attack > 0 || this.dash > 0 || this.bowLock>this.time)
+        if (this.time<this.castUntil || this.attack > 0 || this.bowLock>this.time)
             return;
         const cfg = this.cfg, targets = this.near(cfg.range), m = targets.find(f=>
             !this.chambers||!this.covered(f)&&(cfg.range>300||Math.abs(f.lane-this.lane)<56));
@@ -674,7 +666,7 @@ export class Battle {
             return;
         if (m)
             this.face = Math.sign(m.x - this.x) || 1;
-        this.attack = cfg.interval * (this.buff > 0 ? .6 : 1);
+        this.attack = cfg.interval * (this.buff > 0 ? .6 : 1) * (this.kit.includes(6)?.92:1);
         this.swing = .31;
         {
             this.poseStart = this.time;
@@ -694,17 +686,19 @@ export class Battle {
         }
         const start=this.poseStart;
         this.after(bow?this.attack*bowRelease:this.poseDuration*(this.save.hero===2?.39:.35), () => {
-            if(start!==this.poseStart||this.dash>0||this.lastPose!=='attack')return;
+            if(start!==this.poseStart||this.lastPose!=='attack')return;
+            if(this.sealed&&this.region===1&&this.wall-this.x<=156&&hasPower(this.save,1))this.breakWall();
+            const bonus=resonates(this.kit,2)?1.12:1;
             if (bow) this.sfx('loose');
             if (cfg.range > 300)
-                this.fire(bow?'arrow':'orb',bow?(this.save.hero===4?.94:.82):.55);
+                this.fire(bow?'arrow':'orb',(bow?(this.save.hero===4?.94:.82):.55)*bonus);
             else {
                 const big = chain === 0;
                 const thrust = [6, 8].includes(this.save.hero);
                 this.effect(thrust ? 'thrust' : 'arc', this.x + facing * 17, this.y - 73*this.stature, thrust ? 206 : big ? 144 : 121, cfg.tint, .28, facing, chain === 2 ? -1 : 1);
                 for (const f of this.near(cfg.range + 24))
                     if ((!this.chambers||!this.covered(f)&&Math.abs(f.lane-this.lane)<(big?80:56))&&((f.x-this.x)*facing>=-48||big||f===m))
-                        this.hit(f, big ? .79 : .54);
+                        this.hit(f, (big ? .79 : .54)*bonus);
             }
         });
     }
@@ -714,7 +708,7 @@ export class Battle {
     private castSkill(index: number) {
         if(!this.rank(index)){this.announce('尚未习得  ·  在战技研习中学习');return}
         if(this.cool[index]>0||this.finished)return;
-        if(this.time<this.castUntil||this.dash>0){
+        if(this.time<this.castUntil){
             this.pending=index;this.bufferedUntil=this.time+.52;return;
         }
         const [title, , , kind] = this.cfg.skills[index], c = this.cfg.tint;
@@ -893,7 +887,7 @@ export class Battle {
             f.move=0;
         };
         const rise=(force:number)=>{
-            this.ground=-1;this.vy=-force;this.jumps=1;this.inv=Math.max(this.inv,.34);
+            this.ground=-1;this.vy=-force;this.jumps=Math.max(1,this.jumps);this.coyote=0;this.inv=Math.max(this.inv,.34);
             for(const f of current(218)){
                 if(!f.boss)f.launch=.63;
                 strike(f,3.15,.68);
@@ -944,7 +938,7 @@ export class Battle {
                 const a=j*Math.PI*.5+.61;
                 this.shoot(target-Math.cos(a)*305,y-Math.sin(a)*305,a,735,2.3,c,'crystal',22,true,true)
             }break;
-            case 'retreat':shift(-128);this.vy=-425;this.ground=-1;this.jumps=1;
+            case 'retreat':shift(-128);this.vy=-425;this.ground=-1;this.jumps=Math.max(1,this.jumps);this.coyote=0;
                 series(3,.104,()=>this.fire('arrow',1.28));break;
             case 'mark':if(first){first.mark=4;this.effect('seal',first.x,first.y,100,c,.52);strike(first,1.7)}break;
             case 'hail':series(12,.082,j=>this.shoot(target-90+(j*67)%180,y-375,Math.PI/2,890,1.08,c,'arrow',14,true,true));break;
@@ -985,31 +979,23 @@ export class Battle {
         if(this.diving)return;
         if (key === 'jump')
             this.buffer = .14;
-        if (['q','e','r','t','y'].includes(key))this.skill(['q','e','r','t','y'].indexOf(key));
+        const slot=slotKeys.findIndex(k=>k===key);
+        if(slot>=0){
+            const skill=this.save.bars[this.save.hero][slot];
+            if(skill>=0)this.skill(skill);
+            return;
+        }
         if (key === 'atk')
             this.normal(true);
-        if (key === 'dash' && this.cool[5] <= 0) {
-            this.effect('rush', this.x, this.y - 66*this.stature, 140, this.cfg.tint, .29, this.face);
-            this.cool[5] = this.dashTime;
-            this.dash=this.ground<0&&hasPower(this.save,1)?.275:.19;
-            if(this.poseStart+this.poseDuration>this.time){
-                if(this.lastPose!=='attack'&&this.time<this.castUntil-.048)this.cool[Number(this.lastPose.slice(5))-1]=0;
-                this.poseStart=-10;this.bowLock=this.castUntil=0;
-                if(this.lastPose!=='attack')this.attack=0;
-            }
-            this.inv = Math.max(this.inv, .38);
-            this.vy = 0;
-            this.sfx('dash');
-        }
     }
     // Platform motion is integrated before hero movement, so passengers keep their footing.
     physics(dt: number, input: Input) {
         this.map.decks.forEach((d, i) => {
             let x = d.x, y = d.y;
             if (d.type === 'slide')
-                d.x = d.ox + 96 * Math.sin(this.time * 1.7 + d.phase);
+                d.x = d.ox + 64 * Math.sin(this.time * 1.7 + d.phase);
             if (d.type === 'lift')
-                d.y = d.oy + 86 * Math.sin(this.time * 1.88 + d.phase);
+                d.y = d.oy + 54 * Math.sin(this.time * 1.88 + d.phase);
             if (i === this.ground) {
                 this.x += d.x - x;
                 this.y += d.y - y;
@@ -1037,23 +1023,22 @@ export class Battle {
             this.map.decks[0].y=this.lane;
             if(dir&&z)dir*=.8;
         }
-        if (dir && this.dash <= 0 && this.bowLock<=this.time&&this.time>=this.castUntil&&this.time-this.poseStart>.185)
+        if (dir && this.bowLock<=this.time&&this.time>=this.castUntil&&this.time-this.poseStart>.185)
             this.face = Math.sign(dir);
-        else if(!dir&&this.training&&this.dash<=0&&this.time>this.poseStart+this.poseDuration&&Math.abs(this.vx)<18){
+        else if(!dir&&this.training&&this.time>this.poseStart+this.poseDuration&&Math.abs(this.vx)<18){
             const target=this.mobs[0];
             if(target&&Math.abs(target.x-this.x)>18)this.face=Math.sign(target.x-this.x);
         }
         this.coyote = this.ground >= 0 ? .115 : this.coyote - dt;
-        if (this.buffer > 0 && (!this.diving&&(this.jumps < (hasPower(this.save,0)?3:2) || this.coyote > 0))) {
-            if (this.ground < 0 && this.coyote <= 0 && this.jumps === 0)
-                this.jumps = 1;
-            this.jumps++;
+        // Walking off a ledge spends the ground jump once the grace period ends.
+        const takeoff=this.ground>=0||(this.jumps===0&&this.coyote>0);
+        if (this.buffer>0 && !this.diving && (takeoff || (this.jumps<2 && canDoubleJump(this.save)))) {
+            this.jumps=takeoff?1:2;
             this.coyote = 0;
             this.ground = -1;
             this.buffer = 0;
-            this.dash = 0;
             this.vy = this.jumps === 1 ? -824 : -745;
-            if(this.jumps===3)this.effect('burst',this.x,this.y,85,'#74ffcf',.32);
+            if(!takeoff)this.effect('burst',this.x,this.y,85,'#74ffcf',.32);
             this.sfx(this.jumps===1?'jump':'airJump');
             this.effect('puff', this.x, this.y, 52, '#ddf8ff', .28);
         }
@@ -1061,23 +1046,19 @@ export class Battle {
         const speed = this.snare>0?222:this.buff > 0 && !this.rage ? 465 : this.chambers?390:346;
         this.vx += (dir * speed - this.vx) * (1 - Math.exp(-dt * (dir ? 18 : 24)));
         const startX=this.x;
-        this.x = this.boundX(this.x + (this.dash > 0 ? this.face * 1040 : this.vx) * dt);
+        this.x = this.boundX(this.x + this.vx * dt);
         if(this.chamber&&startX===this.x)this.vx=0;
-        if(this.sealed&&this.region===1&&hasPower(this.save,1)&&this.dash>0&&this.face>0&&this.x>=this.wall-40)this.breakWall();
         this.x=Math.min(this.x,this.forwardLimit);
-        if (this.dash > 0 && Math.floor(this.time * 120) % 3 === 0)
-            this.effect('trail', this.x, this.y, 135, this.cfg.tint, .14, this.face);
         const old = this.y;
-        if (this.dash <= 0)
-            this.vy = Math.min(1180, this.vy + 1780 * dt);
+        this.vy = Math.min(1180, this.vy + 1780 * dt);
         this.y += this.vy * dt;
-        // Landing on an enemy restores the aerial jump. Bosses cannot be bounced on.
+        // A bounce is automatic. Only a landing resets a spent rune jump.
         if (!this.diving && !this.map.arena && this.vy > 130) {
             const foe = this.mobs.find(m => this.active(m) && m.hp > 0 && Math.abs(this.x - m.x) < 42 && old <= m.y - m.height * .78 + 2 && this.y >= m.y - m.height * .78);
             if (foe) {
                 this.y = foe.y - foe.height * .78;
                 this.vy = -558;
-                this.jumps = 1;
+                this.jumps = Math.max(1,this.jumps);this.coyote=0;
                 this.inv = Math.max(this.inv, .32);
                 this.hit(foe, .88, .65);
                 this.effect('puff', this.x, this.y, 50, '#ffef92');
@@ -1103,7 +1084,7 @@ export class Battle {
         if(landed>=0&&this.map.decks[landed].type==='spring'){
             this.effect('puff',this.x,this.y,92,'#8bfff1',.38);
             this.sfx('airJump');
-            this.vy=-1100;this.jumps=1;this.coyote=0;this.buffer=0;this.dash=0;
+            this.vy=-1100;this.jumps=1;this.coyote=0;this.buffer=0;
             landed=-1;
         }
         if (landed >= 0) {
@@ -1124,7 +1105,7 @@ export class Battle {
         }
         this.ground = landed;
         this.run += (Math.hypot(this.vx,shift/dt) / 346 - this.run) * (1 - Math.exp(-dt * 14));
-        if (this.ground>=0 && this.dash<=0) {
+        if (this.ground>=0) {
             const before=this.stride;
             this.stride += (shift?Math.hypot(this.x-startX,shift):(this.x-startX)*this.face)*(2*Math.PI)/(battleZoom*this.stature*strideLength);
             // Foot strikes occur at zero and half phase, even when backpedalling.
@@ -1139,7 +1120,7 @@ export class Battle {
             this.diving=false;
             this.ground=this.safeDeck;
             this.y=this.map.decks[this.safeDeck].y;
-            this.vx = this.vy = this.dash = this.buffer = 0;
+            this.vx = this.vy = this.buffer = 0;
             this.inv = 1.65;
             this.jumps = 0;
             this.cam = clamp(this.x - 365, 0, this.map.length - W);
@@ -1411,7 +1392,7 @@ export class Battle {
             this.surge++;
             const phase=this.surge,region=this.region,aim=this.x,damage=42+region*12;
             this.sfx('warning');m.cd=phase===2?3.25:2.72;
-            this.announce(['蛛网围猎  ·  穿过空隙','晶潮合拢  ·  二段跳','熔火追猎  ·  持续移动','巢核震荡  ·  跳过冲击波'][region]);
+            this.announce(['蛛网围猎  ·  穿过空隙','晶潮合拢  ·  跳过地刺','熔火追猎  ·  持续移动','巢核震荡  ·  跳过冲击波'][region]);
             if(region===0){
                 for(let j=0;j<5;j++)this.danger(110+j*265,85,1.14+j*.14,'web',damage);
                 if(phase===2)this.danger(aim,116,2.46,'slam',damage);
@@ -1601,9 +1582,9 @@ export class Battle {
             this.mobs.forEach(m => m.death -= dt);
             return;
         }
-        this.chainTime-=dt; this.dodgeReward-=dt;
+        this.chainTime-=dt;
         this.snare-=dt;this.reflect-=dt;this.landing=Math.max(0,this.landing-dt*5.6);
-        if(this.pending>=0&&this.time>=this.castUntil&&this.dash<=0){
+        if(this.pending>=0&&this.time>=this.castUntil){
             const i=this.pending;this.pending=-1;if(this.bufferedUntil>=this.time)this.skill(i)
         }
         this.attack -= dt;
@@ -1612,8 +1593,7 @@ export class Battle {
         this.swing -= dt;
         this.buff -= dt;
         this.spin -= dt;
-        this.dash -= dt;
-        for (let i = 0; i < 6; i++)
+        for (let i = 0; i < this.cool.length; i++)
             this.cool[i] = Math.max(0, this.cool[i] - dt);
         const due = this.queue.filter(e => e.time <= this.time);
         this.queue = this.queue.filter(e => e.time > this.time);

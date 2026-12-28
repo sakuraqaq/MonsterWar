@@ -1,5 +1,5 @@
 import {codeFor,receive,basics,advanced} from './Gear';
-import {Save,clamp,regions,titles,range,regionId,stats} from './Content';
+import {Save,canDoubleJump,clamp,regions,titles,range,regionId,stats} from './Content';
 import {heroScale,strideLength} from './Tracks';
 
 // Distances are in stage coordinates. The road has a continuous depth lane,
@@ -22,7 +22,7 @@ export const residents:[string,number,number,number,number,number,string][]=[
     ['鹤川',1150,0,250,486,162,'出招快慢要看时机。来，试试新招。'],
     ['瑟琳',127,502,306,509,155,'等你到了十八级，星盘会指引新的道路。'],
     ['米洛',562,500,336,511,138,'带回来的遗物里，有两枚能互相呼应吗？'],
-    ['珂拉',1128,500,272,511,158,'挑个对手吧。今天想练闪避还是反击？']
+    ['珂拉',1128,500,272,511,158,'挑个对手吧。今天想练走位还是连招？']
 ];
 const offsets=[
     [352,790,1162,1630,2100,2536,3024],
@@ -124,7 +124,14 @@ export class World {
         if(this.moving)this.write();
         this.moving=false;
     }
-    jump(){if(this.height<=0&&this.lift<=0){this.lift=595;this.sound('jump')}}
+    private airJumpUsed=false;
+    jump(){
+        if(this.height<=0&&this.lift<=0){
+            this.airJumpUsed=false;this.lift=595;this.sound('jump');
+        }else if(this.height>0&&!this.airJumpUsed&&canDoubleJump(this.s)){
+            this.airJumpUsed=true;this.lift=530;this.sound('airJump');
+        }
+    }
     walk(x:number,y:number,use?:Place){
         this.aim={x:clamp(x,77,this.limit),y:clamp(y,511,645),use};
     }
@@ -133,7 +140,8 @@ export class World {
     }
     tick(dt:number,keys:Set<string>,onDiscover:(id:number)=>void):Place|undefined{
         const held=(a:string,b:string)=>Number(keys.has(a)||keys.has(b));
-        let dx=held('ArrowRight','KeyD')-held('ArrowLeft','KeyA'),dy=held('ArrowDown','KeyS')-held('ArrowUp','KeyW');
+        let dx=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')),
+            dy=Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp'));
         if(dx||dy)this.aim=null;
         const run=!!this.aim||held('ShiftLeft','ShiftRight'),speed=run?545:345;
         const dest=this.aim;

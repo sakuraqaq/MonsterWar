@@ -5,7 +5,7 @@ const {Battle}=require('../assets/scripts/Battle.ts'),{Game}=require('../assets/
 const {course,heroes,stats,fresh,range,stageCode,isArena,bestiary}=require('../assets/scripts/Content.ts')
 const {frames}=require('../assets/scripts/Frames.ts')
 const {entryLevel,skillLevels}=require('../assets/scripts/Dungeons.ts')
-const {fitSkills,needed}=require('../assets/scripts/Content.ts')
+const {fitSkills,needed,windRune}=require('../assets/scripts/Content.ts')
 const {receive,optimize,codeFor,advanced}=require('../assets/scripts/Gear.ts')
 const xpFor=n=>range(n-1).reduce((x,j)=>x+needed(j+1),0)
 function readyActor(id=0,lv=60,s=fresh()){
@@ -61,7 +61,7 @@ function expedition(b){
    if(!b.ambush && rune&&!rune.got){
     const dx=rune.x-b.x
     dir=Math.abs(dx)>14?Math.sign(dx):0
-    if(d&&Math.abs(dx)<55||!d&&b.jumps===1&&b.vy>-75)b.press('jump')
+    if(d&&Math.abs(dx)<55)b.press('jump')
    }
   }else{
    if(d){
@@ -72,9 +72,6 @@ function expedition(b){
     if(b.vy<-900)target=terrain.find(p=>p.x>b.x+86)
     if(!target)target=terrain.find(p=>p.x+p.w>b.x+56)
     if(target){
-     const dy=target.y-b.y, t=(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+3560*dy)))/1780
-     const x=b.x+346*t
-     if(b.jumps===1&&b.vy>-50&&(dy<0||x<target.x+36))b.press('jump')
      if(b.x>target.x+target.w-78&&b.y<target.y)dir=0
     }
    }
@@ -87,19 +84,29 @@ function expedition(b){
 }
 function fight(b){
  for(let frame=0;frame<120*125&&!b.finished;frame++){
-  const m=b.boss,dist=m.x-b.x,move=Math.abs(dist)>b.cfg.range*.74
+  const m=b.boss,dist=m.x-b.x
+  const reach=b.cfg.range,move=Math.abs(dist)>reach*.85
   if(Math.abs(dist)<b.cfg.range+35){
    if(b.cool[0]<=0)b.press('q')
-   if(b.cool[1]<=0&&b.time>1)b.press('e')
+   if(b.cool[1]<=0&&b.time>1)b.press('w')
    for(let j=2;j<5;j++)if(b.rank(j)&&b.cool[j]<=0&&b.castUntil<b.time){b.skill(j);break}
   }
-  // Respond to the telegraph. High pillars need a second jump or a timed dash.
+  // Respond to telegraphs without a defensive movement skill.
   const danger=b.hazards.find(h=>h.left<.38&&Math.abs(h.x-b.x)<h.r+12)
-  const shot=b.shots.some(s=>!s.owner&&Math.abs(s.x+.08*s.vx-b.x)<s.r+26&&Math.abs(s.y+.08*s.vy-b.y+62)<s.r+60)
-  if(b.inv<=0&&b.cool[5]<=0&&(shot||danger&&danger.left<.095&&b.y>danger.y-232))b.press('dash')
-  else if(danger&&b.ground>=0&&b.dash<=0)b.press('jump')
-  else if(danger&&b.jumps===1&&b.vy>-370&&b.vy<150)b.press('jump')
-  b.tick(tick,{left:move&&dist<0,right:move&&dist>0})
+  const shot=b.shots.some(s=>!s.owner&&Math.abs(s.x+.24*s.vx-b.x)<s.r+26&&Math.abs(s.y+.24*s.vy-b.y+62)<s.r+60)
+  if((danger||shot)&&b.ground>=0)b.press('jump')
+  // Ranged characters can keep shooting while walking away from the boss.
+  const back=b.cfg.range>300&&Math.abs(dist)<reach*.68
+  let direction=move?Math.sign(dist):back?-Math.sign(dist):0
+  // The high pillars exceed a single jump. Leave the marked zone on foot.
+  const pillar=b.hazards.filter(h=>!['slam','pool','root'].includes(h.kind)&&h.left<.8&&Math.abs(h.x-b.x)<h.r+36)
+     .sort((a,c)=>a.left-c.left)[0]
+  if(pillar){
+   direction=b.x<pillar.x?-1:1
+   if(pillar.x-pillar.r<70)direction=1
+   if(pillar.x+pillar.r>b.map.length-70)direction=-1
+  }
+  b.tick(tick,{left:direction<0,right:direction>0})
  }
  return b.finished
 }
@@ -126,7 +133,7 @@ for(let id=0;id<12;id++){
  }
 }
 console.log('Class and boss trials won',passed,'/48')
-const b=new Battle(readyActor(0,3),1,noop);b.press('jump');b.tick(tick,{});assert.ok(b.vy<0);b.press('jump');b.tick(tick,{});assert.equal(b.jumps,2)
+const b=new Battle(readyActor(0,3),1,noop);b.press('jump');b.tick(tick,{});assert.ok(b.vy<0);b.press('jump');b.tick(tick,{});assert.equal(b.jumps,1)
 b.x=b.map.checkpoint;b.y=b.map.checkY;b.tick(tick,{});assert.ok(b.lit);b.y=858;b.tick(tick,{});assert.equal(b.x,b.map.checkpoint);assert.equal(b.falls,1)
 const p=new Game(store,noop,noop);p.play();p.key('Escape',true);assert.equal(p.screen,'pause');p.key('Escape',true);assert.equal(p.screen,'fight')
 p.battle.hurtHero(10000);for(let i=0;i<90;i++)p.tick(1/60)
@@ -218,7 +225,7 @@ for(let h=0;h<12;h++){
  assert(sounds.some(k=>k.endsWith('Hit')||k==='crush'||k==='stab'))
 }
 for(const n of [1,8,15,21]){
- const s=readyActor();s.auto=false
+ const s=readyActor();s.auto=false;s.kits[0]=[windRune]
  const b=new Battle(s,n,logSound)
  b.mobs=[];b.captain=null;b.map.loot=[];b.map.decks=[{...b.map.decks[0],x:0,w:3000}]
  sounds.length=0;simulate(b,120)
@@ -230,13 +237,13 @@ for(const n of [1,8,15,21]){
  sounds.length=0;b.press('jump');simulate(b,24,{right:true});b.press('jump');simulate(b,72,{right:true})
  assert(sounds.includes('jump')&&sounds.includes('airJump')&&!sounds.some(k=>k.startsWith('step')))
  simulate(b,98);assert(sounds.includes('landHeavy'))
- sounds.length=0;b.press('dash');simulate(b,15,{right:true})
- assert(sounds.includes('dash')&&!sounds.some(k=>k.startsWith('step')))
+ sounds.length=0;b.press('dash');simulate(b,15,{})
+ assert(!sounds.includes('dash'))
 }
 const quick=new Battle(readyActor(0,3),1,logSound)
 sounds.length=0;quick.press('atk');quick.press('q');simulate(quick,30)
 assert(!sounds.includes('v0_1')&&sounds.includes('v0_2'))
-console.log(Object.keys(bank).length+' WAV files OK. 12 classes, 24 skills, swing vs impact, voice priority, 4 terrains, airborne and dash OK')
+console.log(Object.keys(bank).length+' WAV files OK. 12 classes, 24 skills, swing vs impact, voice priority, 4 terrains, airborne OK')
 
 // 1.0.5. Keep the central stage intact and invert the same fit for input.
 const {fitWindow,pointAt}=require('../assets/scripts/Viewport.ts')
@@ -294,7 +301,7 @@ const {beastBones,beastMesh}=require('../assets/scripts/Beasts.ts')
 const {PoseMixer}=require('../assets/scripts/Skeleton.ts')
 assert.equal(attacks.length,58)
 assert.equal(new Set(attacks.map(a=>a[0])).size,58)
-const outcome=new Set(),nodes=[],digit=['KeyQ','KeyE','KeyR','KeyT','KeyY']
+const outcome=new Set(),nodes=[],digit=['KeyQ','KeyW','KeyE','KeyR','KeyT']
 for(let i=0;i<12;i++){
  const settings=new Game({getItem:()=>null,setItem:noop},logSound,noop)
  const s=settings.save;s.hero=i
@@ -351,9 +358,9 @@ assert.deepEqual(gg.save.skills,new Game(store,noop,noop).save.skills)
 const tr=new Battle(fresh(),0,noop)
 tr.x=tr.map.gate;tr.tick(tick,{})
 assert(tr.x<=tr.barrier.end && !tr.finished)
-tr.press('dash');tr.hurtHero(70);assert(tr.dodgeReward>0&&tr.hp===tr.st.hp)
-const f1=tr.mobs[0];tr.hit(f1,1);assert.equal(tr.dodgeReward,0)
-console.log('Skill saves, free reset, gate, dodge and retaliation OK')
+tr.press('dash');tr.hurtHero(70);assert.equal(tr.hp,tr.st.hp-70)
+assert(!('dodgeReward' in tr)&&!('dash' in tr))
+console.log('Skill saves, free reset, gate and damage with retired input OK')
 let upright=0
 for(let i=0;i<12;i++)for(let n=0;n<60;n++){
  const sk=solve(i,{action:'idle',phase:n/60,time:n/25})
@@ -380,16 +387,16 @@ for(const training of [false,true]){
  game.key('KeyD',true);game.key('KeyD',false);advance(20)
  assert(b.x>initial)
  const start=b.x,ground=b.y
- game.key('ArrowUp',true);advance(6)
- game.key('ArrowUp',true,true);advance(6)
+ game.key('KeyC',true);advance(6)
+ game.key('KeyC',true,true);advance(6)
  assert(b.x>start&&b.y<ground&&b.jumps===1)
- game.key('ArrowUp',false);game.key('ArrowUp',true);advance(1)
- assert.equal(b.jumps,2)
- game.key('ArrowUp',false);game.key('ArrowRight',false);advance(8)
+ game.key('KeyC',false);game.key('KeyC',true);advance(1)
+ assert.equal(b.jumps,1)
+ game.key('KeyC',false);game.key('ArrowRight',false);advance(8)
  assert(!game.keys.right&&!game.keys.jump)
  game.key('ArrowLeft',true);game.blur();assert(!game.keys.left)
 }
-console.log('Arrow movement, running jumps, jump repeat guard, air jump and key release OK')
+console.log('Arrow movement, running jumps, jump repeat guard, single jump and key release OK')
 // The offline player and Web build share this table of regions.
 {
  const {spells,foeSigns,sign}=require('../assets/scripts/Arcana.ts')
@@ -443,7 +450,7 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
  z.press('q')
  const sources=new Set()
  for(let j=0;j<174;j++){
-  if(j===42)z.press('e')
+  if(j===42)z.press('w')
   z.tick(tick,{})
   for(const shot of z.shots){assert(sign(shot.channel));sources.add(shot.channel)}
  }
@@ -578,7 +585,7 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
  spring.tick(tick,{})
  assert(spring.vy<-1000&&spring.jumps===1)
  spring.press('jump');spring.tick(tick,{})
- assert(spring.jumps===2&&spring.vy<0)
+ assert(spring.jumps===1&&spring.vy<-1000)
  const saved=fresh();delete saved.veteran
  let json=JSON.stringify(saved)
  const disk={getItem:()=>json,setItem:(_,v)=>json=v}
@@ -600,8 +607,8 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
  const avoid=fresh();avoid.xp[0]=xpFor(21);const dodge=new Battle(avoid,7,noop)
  dodge.guard=100;dodge.hurtHero(100,false,true)
  assert.equal(dodge.damageTaken,45)
- dodge.press('dash');dodge.hurtHero(100,false,true)
- assert.equal(dodge.damageTaken,45)
+ dodge.inv=0;dodge.press('dash');dodge.hurtHero(100,false,true)
+ assert.equal(dodge.damageTaken,100)
  console.log('18 distinct courses, 7 objectives, '+guards+' roadblocks, '+ambushes+' ambushes, '+runes+' seals, springs, 8 boss transitions, save migration and Veteran rewards OK.')
 }
 
