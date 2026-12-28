@@ -1,4 +1,4 @@
-import {basics,advanced} from './Gear';
+import {codeFor,receive,basics,advanced} from './Gear';
 import {Save,clamp,regions,titles,range,regionId,stats} from './Content';
 import {heroScale,strideLength} from './Tracks';
 
@@ -8,8 +8,7 @@ export const townWidth=2160, roadWidth=3380, roadEnd=townWidth+roadWidth*3;
 export const homeX=1070;
 export const areaAt=(x:number)=>Math.floor((x-townWidth)/roadWidth);
 export const areaName=(x:number)=>x<townWidth?'曦光营地':x>roadEnd-515?regions[3]:regions[areaAt(x)];
-export const roadLimit=(s:Save)=>!s.completed[6]?townWidth+roadWidth-95:
-    !s.completed[13]?townWidth+roadWidth*2-95:!s.completed[20]?roadEnd-575:roadEnd-95;
+export const roadLimit=(_s:Save)=>roadEnd-95;
 export type Place={x:number;y:number;name:string;action:string;actor:number;stage:number};
 export const shops:Place[]=[
     [212,'冒险公会','roster',0],[553,'锻造工坊','forge',1],[810,'战技导师','book',2],
@@ -19,7 +18,7 @@ export const shops:Place[]=[
 // Sprite bounds, height in the street and conversational text. No playable rigs here.
 export const residents:[string,number,number,number,number,number,string][]=[
     ['蕾娜',151,0,274,486,145,'新来的冒险者？在这里登记出战职业吧。'],
-    ['铜锤',591,12,354,471,132,'把武器给我瞧瞧，锋口该重新磨了。'],
+    ['铜锤',591,12,354,471,132,'带上材料和金币，我来替你强化装备。'],
     ['鹤川',1150,0,250,486,162,'出招快慢要看时机。来，试试新招。'],
     ['瑟琳',127,502,306,509,155,'等你到了十八级，星盘会指引新的道路。'],
     ['米洛',562,500,336,511,138,'带回来的遗物里，有两枚能互相呼应吗？'],
@@ -43,24 +42,32 @@ export const jobOrder=[...baseJobs,...advanced];
 export const roots=[0,0,0,0,4,4,6,6,6,9,9,9];
 export const branches=(id:number)=>jobOrder.filter(k=>roots[k]===roots[id]&&k!==roots[id]);
 export const trials:Record<number,[number,string,string]>={
-    1:[6,'坚守之誓','击败铁甲卫，结束时生命不少于一半'],
+    1:[2,'坚守之誓','击败暗影兽，结束时生命不少于一半'],
     2:[5,'赤刃猎场','击败至少 10 只敌人并通关'],
-    3:[10,'折光誓约','点亮符印并收集至少 2 星通关'],
+    3:[3,'折光誓约','点亮符印，不坠落通关'],
     5:[4,'霜径追风','穿过树冠断桥，不坠落通关'],
-    7:[13,'龙脉试炼','击败紫晶魔兽'],
-    8:[9,'银棘突围','收集至少 2 星并消灭伏兵通关'],
+    7:[4,'龙脉试炼','击败骨刀魔'],
+    8:[2,'银棘突围','消灭伏兵，击败至少 8 只敌人并通关'],
     10:[3,'守护之光','解除封印，通关时生命不少于七成'],
-    11:[14,'焚尽余烬','击败至少 8 只敌人并通关']
+    11:[5,'焚尽余烬','击败至少 8 只敌人并通关']
 };
-export function passedTrial(id:number,b:{hp:number;st:{hp:number};kills:number;stars:number;falls:number}){
+export function trialHint(id:number,platform:boolean){
+    if(!platform){
+        if(id===3)return '踩亮金色符印并击败首领';
+        if(id===5)return '清理至少一间物资库，再击败首领';
+        if(id===8)return '消灭护卫，击败至少 8 只敌人并通关';
+    }
+    return trials[id][2];
+}
+export function passedTrial(id:number,b:{hp:number;st:{hp:number};kills:number;roomSeal?:boolean;falls:number;chambers?:unknown;branchClears?:number}){
     switch(id){
         case 1:return b.hp>=b.st.hp*.5;
         case 2:return b.kills>=10;
-        case 3:case 8:return b.stars>=2;
-        case 5:return b.falls===0;
+        case 3:return b.chambers?!!b.roomSeal:b.falls===0;
+        case 5:return b.chambers?(b.branchClears??0)>0:b.falls===0;
         case 7:return true;
         case 10:return b.hp>=b.st.hp*.7;
-        case 11:return b.kills>=8;
+        case 8:case 11:return b.kills>=8;
         default:return false;
     }
 }
@@ -70,7 +77,10 @@ export function transfer(s:Save,id:number){
     if(!trials[id]||s.hero!==base||stats(s).lv<18||s.trials[id]!==2)return false;
     s.trials[id]=3;
     s.xp[id]=Math.max(s.xp[id],s.xp[base]);
-    s.rank[id]=Math.max(s.rank[id],s.rank[base]);
+    // A branch cannot use the old class weapon. Trial loot supplies a starter.
+    receive(s.gear,codeFor(id,6,1));
+    if(s.gear.worn[id][6]<0)s.gear.worn[id][6]=codeFor(id,6,1);
+    for(let p=7;p<10;p++)if(s.gear.worn[id][p]<0)s.gear.worn[id][p]=s.gear.worn[base][p];
     s.hero=id;
     return true;
 }

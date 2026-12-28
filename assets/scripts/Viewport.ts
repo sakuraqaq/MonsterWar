@@ -36,6 +36,12 @@ export function fitWindow(width:number,height:number,safe:Edges={},menu?:Edges,m
     };
 }
 export type Viewport = ReturnType<typeof fitWindow>;
+// Render one backing pixel per display pixel through UHD, including Retina
+// windows. Cap total pixels separately so ultrawide displays can use 4096px.
+export function desktopPixels(width:number,height:number,ratio:number){
+    const scale=Math.min(Math.max(1,ratio||1),4096/Math.max(width,height),Math.sqrt(3840*2160/(width*height)));
+    return {width:Math.round(width*scale),height:Math.round(height*scale)};
+}
 export function pointAt(v:Viewport,u:number,t:number) {
     return {x:v.x+u*v.w,y:v.y+t*v.h};
 }

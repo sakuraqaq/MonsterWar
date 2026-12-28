@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>魔物战争 · 副本全景与原图</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c131a;color:#f9f1dc;font:15px "PingFang SC","Microsoft YaHei",sans-serif;display:grid;grid-template-rows:auto 1fr auto;height:100dvh;color-scheme:dark}
+header,footer,nav,.group{display:flex;align-items:center;gap:10px}
+header,footer{padding:14px 2.2vw;background:#101b23;flex-wrap:wrap;gap:16px}
+header{border-bottom:1px solid #9f8a565c}
+footer{border-top:1px solid #9f8a565c;color:#bac7c9;font-size:14px}
+h1{margin:0 12px 0 0;color:#f7d394;letter-spacing:.1em;font:800 24px "Songti SC",SimSun,serif}
+button,select{font:inherit;background:#152832;border:1px solid #42525a;color:#eee9d9;border-radius:5px;height:38px;padding:0 12px;cursor:pointer}
+button:hover,select:hover,button:focus-visible,select:focus-visible{border-color:#d2b980}
+button[aria-pressed=true]{color:#ffde9d;border-color:#ad8e54;background:#393225}
+nav{gap:4px}
+nav button{border:1px solid transparent;background:transparent}
+#mode{margin-right:auto}
+#window{overflow:auto;cursor:grab;display:flex;overscroll-behavior:none;touch-action:none;background:radial-gradient(ellipse,#24353e,#080e14 78%)}
+#window.drag{cursor:grabbing}
+canvas{flex:none;display:block;margin:auto;max-width:none}
+[hidden]{display:none!important}
+#status{font-variant-numeric:tabular-nums;letter-spacing:.03em}
+#caption{font-weight:600;color:#f7d394}
+#note{margin-left:auto}
+#pan{flex:1;min-width:120px;accent-color:#e9c078}
+@media(max-width:1100px){header,footer{gap:9px;padding:10px}h1{font-size:20px}button,select{font-size:14px;padding:0 8px}#note{display:none}}
+</style>
+<header>
+ <h1>魔物战争</h1>
+ <nav id="mode"><button id="rooms" aria-pressed="true">副本全景</button><button id="art" aria-pressed="false">纹理原图</button></nav>
+ <div class="group">
+ <button id="prev" aria-label="上一张" title="上一张">◀</button>
+ <select id="dungeon" aria-label="选择副本"></select><select id="cell" aria-label="选择房间"></select>
+ <select hidden id="texture" aria-label="选择纹理"></select>
+ <button id="next" aria-label="下一张" title="下一张">▶</button>
+ </div>
+ <nav><button id="wide" aria-pressed="true">铺满高度</button><button id="fit">看全图</button><button id="actual">1 ∶ 1</button></nav>
+</header>
+<main id="window"><canvas width="1" height="1"></canvas></main>
+<footer><span id="caption">正在载入场景…</span><span id="status"></span>
+ <input type="range" id="pan" aria-label="平移场景" min="0" max="1000" value="0">
+ <span id="note">拖动画面平移　·　双击切换原大</span>
+</footer>
+<script>
+'use strict'
+const mod={},require=key=>mod[key];
+/* BUNDLE */
+const {Battle}=mod['./Battle'],{Paint}=mod['./Paint']
+const {ladder,parentGate,entryLevel}=mod['./Dungeons']
+const {fresh,dungeonName}=mod['./Content'],{roomZoom}=mod['./Rooms']
+const get=id=>document.getElementById(id)
+const pane=get('window'),canvas=pane.querySelector('canvas'),ctx=canvas.getContext('2d')
+const levels=get('dungeon'),cells=get('cell'),textures=get('texture'),pan=get('pan')
+const names={
+ grove:'幽影森林 · 古树拱廊',rookery:'幽影森林 · 溪谷营地',flagstones:'鹿角纹石板',rangerTowers:'巡林哨塔与水车坊',
+ quarry:'水晶矿脉 · 吊矿台',cistern:'水晶矿脉 · 引晶水道',bluestone:'矿车轨道',mineTowers:'矿井与观星台',
+ forge:'熔核深渊 · 锻造炉',citadel:'熔核深渊 · 黑曜城楼',ironstone:'铸铁地砖',ironTowers:'铁砧工坊与城门',
+ hive:'遗落巢穴 · 暮月长廊',crypt:'遗落巢穴 · 失落钟庭',moonstone:'月纹石板',
+ barricades:'路障、矿车与祭坛',footings:'建筑基座'
+}
+const art={},view={x:0,y:0,w:1280,h:720},state={view,inspectCam:0}
+const paint=new Paint(ctx,state,art)
+let battle,raw=false,zoom='wide',drag,ready=false
+for(const id of ladder)levels.add(new Option('Lv. '+entryLevel(id)+'　'+dungeonName(id),String(id)))
+for(const [key,title] of Object.entries(names))textures.add(new Option(title,key))
+function selectLevel(){
+ const id=Number(levels.value),save=fresh()
+ save.xp[save.hero]=1000000
+ battle=new Battle(save,parentGate(id),()=>{},0,id>=22,false,true)
+ cells.replaceChildren()
+ for(const [i,cell] of battle.chambers.cells.entries()){
+  battle.room=i
+  const name=cell.side?'物资库 · '+mod['./Rooms'].roomTitles[battle.region][cell.theme]:battle.roomName
+  cells.add(new Option((i+1)+'　'+name,String(i)))
+ }
+ cells.selectedIndex=0
+}
+function scrollInfo(){
+ const span=pane.scrollWidth-pane.clientWidth
+ pan.hidden=span<=1
+ pan.value=span>0?pane.scrollLeft/span*1000:0
+}
+function size(mode,reset=false){
+ const x=reset?0:(pane.scrollLeft+pane.clientWidth/2)/canvas.clientWidth
+ const y=reset ? 0.5 : (pane.scrollTop+pane.clientHeight/2)/canvas.clientHeight
+ zoom=mode
+ const scale=mode==='actual'?1/window.devicePixelRatio:mode==='fit'?
+  Math.min(pane.clientWidth/canvas.width,pane.clientHeight/canvas.height):pane.clientHeight/canvas.height
+ canvas.style.width=canvas.width*scale+'px'
+ canvas.style.height=canvas.height*scale+'px'
+ pane.scrollLeft=x*canvas.clientWidth-pane.clientWidth/2
+ pane.scrollTop=y*canvas.clientHeight-pane.clientHeight/2
+ for(const key of ['wide','fit','actual'])get(key).setAttribute('aria-pressed',String(zoom===key))
+ scrollInfo()
+}
+function draw(){
+ if(!ready)return
+ if(raw){
+  const image=art[textures.value]
+  canvas.width=image.naturalWidth
+  canvas.height=image.naturalHeight
+  ctx.drawImage(image,0,0)
+  get('caption').textContent=textures.value+'.png'
+ }else{
+  battle.room=Number(cells.value)
+  view.w=battle.chamber.width*roomZoom
+  canvas.width=Math.round(view.w*1.5)
+  canvas.height=1080
+  ctx.imageSmoothingQuality='medium'
+  ctx.save()
+  ctx.scale(canvas.width/view.w,canvas.height/view.h)
+  paint.world(battle)
+  ctx.restore()
+  get('caption').textContent=battle.roomName+'　·　'+battle.chamber.obstacles.length+' 处掩体'
+ }
+ get('status').textContent=canvas.width+' × '+canvas.height+' px'
+ size(zoom,true)
+}
+function changeMode(value){
+ raw=value
+ levels.hidden=cells.hidden=raw
+ textures.hidden=!raw
+ get('rooms').setAttribute('aria-pressed',String(!raw))
+ get('art').setAttribute('aria-pressed',String(raw))
+ zoom=raw?'fit':'wide'
+ draw()
+}
+function step(dir){
+ if(!ready)return
+ const which=raw?textures:cells
+ const i=which.selectedIndex+dir
+ if(!raw&&(i<0||i>=which.length)){
+  levels.selectedIndex=(levels.selectedIndex+dir+levels.length)%levels.length
+  selectLevel()
+  cells.selectedIndex=dir>0?0:cells.length-1
+ }else which.selectedIndex=(i+which.length)%which.length
+ draw()
+}
+get('rooms').onclick=()=>changeMode(false)
+get('art').onclick=()=>changeMode(true)
+get('prev').onclick=()=>step(-1)
+get('next').onclick=()=>step(1)
+levels.onchange=()=>{selectLevel();draw()}
+cells.onchange=textures.onchange=draw
+for(const key of ['wide','fit','actual'])get(key).onclick=()=>size(key)
+pane.ondblclick=()=>size(zoom==='actual'?'fit':'actual')
+pane.onpointerdown=e=>{
+ pane.setPointerCapture(e.pointerId)
+ pane.classList.add('drag')
+ drag={x:e.clientX+pane.scrollLeft,y:e.clientY+pane.scrollTop}
+}
+pane.onpointermove=e=>{if(drag)pane.scrollTo(drag.x-e.clientX,drag.y-e.clientY)}
+pane.onlostpointercapture=()=>{drag=null;pane.classList.remove('drag')}
+pane.onscroll=scrollInfo
+pan.oninput=()=>pane.scrollLeft=pan.value/1000*(pane.scrollWidth-pane.clientWidth)
+window.onresize=()=>size(zoom)
+selectLevel()
+Promise.all(Object.keys(names).map(async key=>{
+ const img=art[key]=new Image()
+ img.src=images[key]
+ await img.decode()
+})).then(()=>{ready=true;draw()}).catch(e=>{get('caption').textContent='素材加载失败，请检查文件完整性';console.error(e)})
+</script></html>

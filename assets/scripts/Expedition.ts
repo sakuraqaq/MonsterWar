@@ -1,6 +1,6 @@
 import { _decorator, Component, Node, Sprite, SpriteFrame, Texture2D, UITransform, resources, ImageAsset, JsonAsset, AudioClip, AudioSource, Input, input, EventTouch, EventMouse, sys, view, ResolutionPolicy, game, Game as Engine, Mask } from 'cc';
 import { Game } from './Game';
-import {fitWindow,pointAt,webInsets} from './Viewport';
+import {fitWindow,pointAt,webInsets,desktopPixels} from './Viewport';
 import { Cues } from './Foley';
 import { Paint, Art } from './Paint';
 import { art, W, H } from './Content';
@@ -144,7 +144,7 @@ export class Expedition extends Component {
     private adjust(){
         const size=view.getVisibleSize(),vw=size.width,vh=size.height;
         const w=window.innerWidth,h=window.innerHeight;
-        const key=[vw,vh,w,h,Math.max(0,Math.ceil((this.retry-performance.now())/220))].join(',');
+        const key=[vw,vh,w,h,window.devicePixelRatio,Math.max(0,Math.ceil((this.retry-performance.now())/220))].join(',');
         if(!this.run||!w||!h||!vw||!vh||this.shape===key)return;
         this.shape=key;
         const v=fitWindow(w,h,webInsets(w,h),undefined,navigator.maxTouchPoints>0);
@@ -152,8 +152,7 @@ export class Expedition extends Component {
         if(v.portrait&&!old.portrait)this.run.blur();
         if(old.w!==v.w||old.h!==v.h||old.x!==v.x||old.y!==v.y)this.run.clear();
         this.run.view=v;
-        const d=Math.min(2048/Math.max(w,h),Math.max(window.devicePixelRatio||1,1));
-        const px=Math.round(w*d),py=Math.round(h*d);
+        const {width:px,height:py}=desktopPixels(w,h,window.devicePixelRatio);
         if(this.screen.width!==px||this.screen.height!==py){
             this.bindSurface(px,py);
         }
@@ -194,7 +193,7 @@ export class Expedition extends Component {
         const bg=this.paint.background(),v=this.run.view,size=view.getVisibleSize();
         const sx=size.width/v.w,sy=size.height/v.h;
         if(this.backdrop.spriteFrame!==this.backFrames[bg.name])this.backdrop.spriteFrame=this.backFrames[bg.name];
-        this.backdrop.node.active=bg.name!=='hall';
+        this.backdrop.node.active=bg.name!=='hall'&&!this.run.battle?.chambers;
         this.backdrop.node.getComponent(UITransform)!.setContentSize(bg.w*sx,bg.h*sy);
         this.backdrop.node.setPosition((bg.x-v.x+(bg.w-v.w)/2)*sx,(v.y-bg.y+(v.h-bg.h)/2)*sy);
         this.paint.draw(false);

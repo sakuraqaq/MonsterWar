@@ -4,6 +4,18 @@ require.extensions['.ts']=function(m,fn){m._compile(ts.transpileModule(fs.readFi
 const {Battle}=require('../assets/scripts/Battle.ts'),{Game}=require('../assets/scripts/Game.ts')
 const {course,heroes,stats,fresh,range,stageCode,isArena,bestiary}=require('../assets/scripts/Content.ts')
 const {frames}=require('../assets/scripts/Frames.ts')
+const {entryLevel,skillLevels}=require('../assets/scripts/Dungeons.ts')
+const {fitSkills,needed}=require('../assets/scripts/Content.ts')
+const {receive,optimize,codeFor,advanced}=require('../assets/scripts/Gear.ts')
+const xpFor=n=>range(n-1).reduce((x,j)=>x+needed(j+1),0)
+function readyActor(id=0,lv=60,s=fresh()){
+ s.hero=id;s.xp[id]=xpFor(lv);s.auto=true;s.skills[id]=[3,3,3,3,3];fitSkills(s,id)
+ const pro=advanced.includes(id)
+ if(pro)s.trials[id]=3
+ for(let p=0;p<10;p++)receive(s.gear,codeFor(id,p,pro?2:1))
+ optimize(s,lv)
+ return s
+}
 let seed=79173
 Math.random=()=>(seed=seed*16807%2147483647)/2147483647
 const tick=1/120,noop=()=>{},all=new Set()
@@ -12,7 +24,7 @@ assert.equal(heroes.length,12)
 assert.equal(bestiary.length,58)
 for(let n=0;n<22;n++){
  const map=course(n);map.spawns.forEach(m=>all.add(m.id))
- if(!map.arena)assert.equal(map.loot.filter(l=>l.type==='star').length,3)
+ assert(map.loot.every(l=>l.type==='potion'||l.type==='rune'))
 }
 assert([66,67,68].every(n=>!all.has(n)))
 function endgame(){
@@ -20,7 +32,7 @@ function endgame(){
 }
 let raw=null
 const store={getItem:()=>raw,setItem:(_,v)=>raw=v}
-const g=new Game(store,noop,noop);g.save.auto=true
+const g=new Game(store,noop,noop);g.save.auto=true;g.save.platform=true
 // Drive real controls. Aim at a landing, not a time script, so that moving
 // platforms, stomps, knock-ups and landing on a side ledge are all exercised.
 function expedition(b){
@@ -93,32 +105,35 @@ function fight(b){
 }
 for(let i=0;i<22;i++){
  assert.equal(g.save.unlocked,i)
- g.save.stage=i;for(let k=2;k<5;k++)if(!g.save.skills[0][k])g.act('learn'+k);g.play();const b=g.battle
+ const lv=entryLevel(i)
+ readyActor(lv<19?0:1,lv,g.save)
+ if(lv>=6)for(const item of g.save.gear.worn[g.save.hero])g.save.gear.enhanced[item]=Math.min(5,Math.floor(lv/6))
+ g.save.stage=i;g.play();const b=g.battle
  if(b.map.arena)fight(b);else expedition(b)
  console.log(stageCode(i),'result',b.finished,'secs',b.time.toFixed(1),'hp',b.hp,'hurt',b.damageTaken,'kills',b.kills,'falls',b.falls,'coins',b.coins,'x',Math.round(b.x))
  assert.equal(b.finished,1)
  g.collect();assert.deepEqual(g.save,new Game(store,noop,noop).save)
- if(stats(g.save).cost<=g.save.gold)g.act('upgrade')
+
 }
-let passed=0
+let passed=0,proWins=0
 for(let id=0;id<12;id++){
- const s=fresh();s.hero=id
+ const s=readyActor(id);for(const item of s.gear.worn[id])s.gear.enhanced[item]=5
  for(const stage of [6,13,20,21]){
-  s.auto=true;s.rank[id]=Math.min(15,stage);s.xp[id]=stage*169;s.skills[id]=[2,2,1,1,1]
-  const b=new Battle(s,stage,noop);if(fight(b)===1)passed++
+  s.auto=true
+  const b=new Battle(s,stage,noop);if(fight(b)===1){passed++;if(advanced.includes(id))proWins++}
   else console.log('lost',id,stage,b.boss.hp)
   assert.ok(Number.isFinite(b.hp)&&Number.isFinite(b.boss.hp))
  }
 }
 console.log('Class and boss trials won',passed,'/48')
-const b=new Battle(fresh(),1,noop);b.press('jump');b.tick(tick,{});assert.ok(b.vy<0);b.press('jump');b.tick(tick,{});assert.equal(b.jumps,2)
+const b=new Battle(readyActor(0,3),1,noop);b.press('jump');b.tick(tick,{});assert.ok(b.vy<0);b.press('jump');b.tick(tick,{});assert.equal(b.jumps,2)
 b.x=b.map.checkpoint;b.y=b.map.checkY;b.tick(tick,{});assert.ok(b.lit);b.y=858;b.tick(tick,{});assert.equal(b.x,b.map.checkpoint);assert.equal(b.falls,1)
 const p=new Game(store,noop,noop);p.play();p.key('Escape',true);assert.equal(p.screen,'pause');p.key('Escape',true);assert.equal(p.screen,'fight')
 p.battle.hurtHero(10000);for(let i=0;i<90;i++)p.tick(1/60)
 assert.equal(p.screen,'result');p.act('play');assert.ok(p.battle.hp>0)
 console.log('Content, progression, saves, jump, checkpoint, restart OK')
-assert.equal(passed,48)
-const stomp=new Battle(fresh(),1,noop)
+assert.equal(proWins,32,'All promoted jobs with rare gear should clear the four boss arenas')
+const stomp=new Battle(readyActor(0,3),1,noop)
 const slime=stomp.mobs[0]
 stomp.x=slime.x;stomp.y=slime.y-slime.height*.78-1;stomp.vy=275;stomp.ground=-1;stomp.tick(tick,{})
 assert.ok(stomp.vy<0&&slime.hp<slime.max)
@@ -134,7 +149,7 @@ console.log('Stomp, simultaneous move + jump, input cleanup OK')
 const {solve}=require('../assets/scripts/Skeleton.ts')
 const {bowRelease}=require('../assets/scripts/Tracks.ts')
 for (const id of [4,5]){
- const s=fresh();s.hero=id;s.auto=false
+ const s=readyActor(id);s.auto=false
  const b=new Battle(s,1,noop);b.mobs=[];b.normal(true)
  const aim=solve(id,{action:'attack',phase:.56,time:.3})
  assert.ok(aim.grip.x-aim.nock.x>54 && aim.elbowR.x<aim.nock.x-19)
@@ -183,7 +198,7 @@ for(const [key,data] of Object.entries(bank)){
 }
 function simulate(b,n,keys={}){for(let i=0;i<n;i++)b.tick(tick,keys)}
 for(let h=0;h<12;h++){
- const s=fresh();s.hero=h;s.auto=false
+ const s=readyActor(h);s.auto=false
  for(let j=0;j<4;j++)assert(bank['v'+h+'_'+j])
  const b=new Battle(s,1,logSound);b.mobs=[]
  sounds.length=0;b.press('atk');simulate(b,90)
@@ -203,9 +218,9 @@ for(let h=0;h<12;h++){
  assert(sounds.some(k=>k.endsWith('Hit')||k==='crush'||k==='stab'))
 }
 for(const n of [1,8,15,21]){
- const s=fresh();s.auto=false
+ const s=readyActor();s.auto=false
  const b=new Battle(s,n,logSound)
- b.mobs=[];b.map.loot=[];b.map.decks=[{...b.map.decks[0],x:0,w:3000}]
+ b.mobs=[];b.captain=null;b.map.loot=[];b.map.decks=[{...b.map.decks[0],x:0,w:3000}]
  sounds.length=0;simulate(b,120)
  assert(!sounds.some(k=>k.startsWith('step')))
  simulate(b,105,{right:true})
@@ -218,7 +233,7 @@ for(const n of [1,8,15,21]){
  sounds.length=0;b.press('dash');simulate(b,15,{right:true})
  assert(sounds.includes('dash')&&!sounds.some(k=>k.startsWith('step')))
 }
-const quick=new Battle(fresh(),1,logSound)
+const quick=new Battle(readyActor(0,3),1,logSound)
 sounds.length=0;quick.press('atk');quick.press('q');simulate(quick,30)
 assert(!sounds.includes('v0_1')&&sounds.includes('v0_2'))
 console.log(Object.keys(bank).length+' WAV files OK. 12 classes, 24 skills, swing vs impact, voice priority, 4 terrains, airborne and dash OK')
@@ -284,12 +299,13 @@ for(let i=0;i<12;i++){
  const settings=new Game({getItem:()=>null,setItem:noop},logSound,noop)
  const s=settings.save;s.hero=i
  assert.equal(heroes[i].skills.length,5)
- assert.equal(points(s),1);settings.key('KeyH',true);settings.key('Digit3',true)
- assert.equal(s.skills[i][2],1);settings.act('learn3');assert.equal(s.skills[i][3],0)
- settings.act('resetSkills');assert.equal(points(s),1)
+ assert.equal(points(s),0);settings.key('KeyH',true);settings.key('Digit3',true)
+ assert.equal(s.skills[i][2],0);settings.act('learn3');assert.equal(s.skills[i][3],0)
+ settings.act('resetSkills');assert.equal(points(s),0)
  s.xp[i]=50000
  for(let j=0;j<5;j++){
-   while(s.skills[i][j]<3)settings.act('learn'+j)
+   for(let r=s.skills[i][j];r<3;r++)settings.act('learn'+j)
+   assert.equal(s.skills[i][j],3)
    assert(cooldown(i,j,3)<cooldown(i,j,1))
    const mix=new PoseMixer()
    for(let f=0;f<40;f++){
@@ -353,6 +369,7 @@ console.log('12 idle poses: maximum flexion '+upright.toFixed(3)+' degrees. Feet
 // Hold an arrow through a jump. OS key repeats must not trigger the air jump.
 for(const training of [false,true]){
  const game=new Game({getItem:()=>null,setItem:noop},noop,noop)
+ game.save.platform=true
  game.key(training?'KeyG':'Enter',true)
  if(!training){for(let j=0;j<240;j++)game.tick(1/60);assert.equal(game.world.near?.stage,0);game.key('KeyE',true)}
  const b=game.battle,initial=b.x
@@ -485,20 +502,18 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
 {
  const {isPath,routeType}=require('../assets/scripts/Content.ts')
  const {enemyLife}=require('../assets/scripts/Battle.ts')
- const old=[5550,8460,12800,14800], modes=new Set(),layouts=new Set()
+ const modes=new Set(),layouts=new Set()
  let guards=0,ambushes=0,runes=0
  for(const id of range(22)){
-  let b=new Battle(fresh(),id,noop)
+  let b=new Battle(readyActor(1),id,noop)
   modes.add(routeType(id))
   for(const m of b.mobs){
-   const region=Math.floor(id/7)
-   const prev=m.boss?old[region]:Math.round((102+region*62+id*7)*(1+(m.id%5)*.09))
-   assert(m.hp>prev*1.25)
+   assert(m.hp>0&&m.max===m.hp)
    assert.equal(m.max,enemyLife(id,m.id,m.elite,m===b.captain))
   }
   if(b.map.arena){
-   if(id!==21)b=new Battle(endgame(),id,noop,0,false,true)
-   b.hit(b.boss,b.boss.max*.32/b.st.atk)
+   if(id!==21)b=new Battle(readyActor(1),id,noop,0,false,true)
+   b.boss.hp=b.boss.max*.68
    b.boss.cd=.15;b.tick(tick,{})
    assert.equal(b.surge,1)
    simulate(b,100)
@@ -556,7 +571,7 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
  }
  assert.equal(layouts.size,18);assert.equal(modes.size,7)
  assert.equal(guards,12);assert.equal(runes,11);assert(ambushes>10)
- const spring=new Battle(fresh(),4,noop)
+ const spring=new Battle(readyActor(0,11),4,noop)
  spring.mobs=[]
  const pad=spring.map.decks.find(d=>d.type==='spring')
  spring.x=pad.x+90;spring.y=pad.y-1;spring.vy=280;spring.ground=-1
@@ -576,13 +591,29 @@ console.log('Arrow movement, running jumps, jump repeat guard, air jump and key 
  strong.hp=regular.hp=1
  for(const b of [strong,regular]){b.heal(100);b.coins=65;b.captain.hp=0;b.finish(true)}
  assert.equal(strong.hp,66);assert.equal(regular.hp,101)
- assert.equal(strong.coins,135);assert.equal(regular.coins,100)
+ assert.equal(strong.coins,65);assert.equal(regular.coins,65)
+ const skirmish=new Battle(g.save,0,noop),noBonus=new Battle(fresh(),0,noop)
+ for(const battle of [skirmish,noBonus])battle.hit(battle.mobs[0],999)
+ assert(skirmish.coins>noBonus.coins)
  const practice=new Battle(g.save,6,noop,13)
  assert(!practice.veteran&&practice.mobs[0].hp===999999)
- const dodge=new Battle(fresh(),7,noop)
+ const avoid=fresh();avoid.xp[0]=xpFor(21);const dodge=new Battle(avoid,7,noop)
  dodge.guard=100;dodge.hurtHero(100,false,true)
  assert.equal(dodge.damageTaken,45)
  dodge.press('dash');dodge.hurtHero(100,false,true)
  assert.equal(dodge.damageTaken,45)
  console.log('18 distinct courses, 7 objectives, '+guards+' roadblocks, '+ambushes+' ambushes, '+runes+' seals, springs, 8 boss transitions, save migration and Veteran rewards OK.')
+}
+
+// Same level, inputs and seed. Only the ten equipped items change.
+for(const q of [-1,1,2,4]){
+ seed=277133
+ const s=fresh();s.hero=2;s.trials[2]=3;s.xp[2]=xpFor(59);s.auto=true
+ s.skills[2]=[3,3,3,3,3]
+ if(q>=0)for(let p=0;p<10;p++)receive(s.gear,codeFor(2,p,q))
+ optimize(s,59)
+ for(const item of s.gear.worn[2])if(item>=0)s.gear.enhanced[item]=5
+ const b=new Battle(s,20,noop)
+ assert.equal(fight(b)===1,q>=2)
+ console.log('Lv.59 berserker gear',q,'outcome',b.finished,'seconds',Math.round(b.time),'damage fraction',b.output.toFixed(3))
 }

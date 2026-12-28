@@ -1,10 +1,12 @@
-import {codeFor,slotOf,quality,owner,epicReady,equip,optimize,receive,maxGrade} from './Gear';
+import {district,districts,ladder,nearest,parentGate,skillLevels,entryLevel,armorAt} from './Dungeons';
+import {codeFor,slotOf,quality,owner,epicReady,equip,optimize,receive,maxGrade,wearable,enhance,enhancement,recipe,materials} from './Gear';
 import { Battle, Command, Input } from './Battle';
-import { points, titles, regionId, fresh, Save, heroes, stats, clamp, W, H } from './Content';
-import { canVisit,requirement,routesFrom,stageCode,capacity,migrate,grantRoute,relics,
+import { isArena, points, titles, regionId, fresh, Save, heroes, stats, clamp, W, H } from './Content';
+import { canVisit,requirement,dungeonId,supplies,pathSupplies,progress,stageCode,capacity,migrate,grantRoute,relics,
     vaultOpen,vaultIndex,hasVault,portals,vaultReward,hasPower,powers,powerStage,powerUse } from './Content';
-import {World,Place,gates,shops,places,homeX,baseJobs,jobOrder,trials,passedTrial,roots,branches,
+import {World,Place,gates,shops,places,homeX,baseJobs,jobOrder,trials,trialHint,passedTrial,roots,branches,
     restoreJobs,transfer,activeTrial,unlockedJob} from './World';
+import {roomView} from './Rooms';
 import { fitWindow } from './Viewport';
 export type Screen = 'gear' | 'epics' | 'road' | 'jobs' | 'forge' | 'home' | 'journey' | 'fight' | 'pause' | 'result' | 'help' | 'book' | 'relic';
 export const slot = 'monster-war.pc.v2';
@@ -17,6 +19,7 @@ type Rect = {
 };
 const bindings: Record<string, Command> = { KeyA: 'left', ArrowLeft: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump', KeyJ: 'atk', KeyK: 'q', KeyQ: 'q', KeyR:'r', KeyT:'t', KeyY:'y', Digit1:'q', Digit2:'e', Digit3:'r', Digit4:'t', Digit5:'y', KeyL: 'e', KeyE: 'e', ShiftLeft: 'dash', ShiftRight: 'dash' };
 export class Game {
+    inspectCam:number|null=null;
     view=fitWindow(W,H);
     bones = false;
     target=13;
@@ -29,12 +32,52 @@ export class Game {
     gearGrade=0;
     gearBack:Screen='road';
     epicIndex=0;
+    forgeBack:Screen='road';
+    forgeItem=-1;
+    forgeNote='';
+    forgeSuccess=false;
+    get forgeList(){
+        const s=this.save,lv=progress(s).lv;
+        return s.gear.stock.filter(id=>wearable(s,id,lv))
+            .sort((a,b)=>slotOf(a)-slotOf(b)||quality(b)-quality(a));
+    }
+    private openForge(){
+        const s=this.save,ids=this.forgeList;
+        this.forgeBack=this.screen;
+        this.forgeItem=this.screen==='gear'?this.inspected:
+            [s.gear.worn[s.hero][6],...s.gear.worn[s.hero],...ids].find(id=>ids.includes(id))??-1;
+        if(this.screen==='gear'&&(this.gearJob!==s.hero||!ids.includes(this.forgeItem)))
+            return this.toast('请先选择当前职业已获得、可穿戴的装备');
+        this.forgeNote='';this.go('forge');
+    }
+    // Pick a productive level-appropriate source. Materials never require a locked class.
+    sourceFor(kind:number){
+        const s=this.save,{lv,gear}=stats(s);
+        let picked=0,score=-1;
+        ladder.forEach((id,i)=>{
+            const req=entryLevel(id),count=(s.platform?pathSupplies:supplies)[i][kind];
+            if(req>lv||!count)return;
+            const value=count*(armorAt(req)<=gear.pen?2:1)/(1+.035*(lv-req));
+            if(value>=score){picked=id;score=value}
+        });
+        return picked;
+    }
+    private temper(){
+        const s=this.save,id=this.forgeItem;
+        const result=enhance(s,id,progress(s).lv);
+        this.forgeSuccess=result==='success';
+        if(result==='success'||result==='failed'){
+            this.persist();
+            this.sfx(this.forgeSuccess?'up':'steelHit');
+            this.forgeNote=this.forgeSuccess?'强化成功   ·   +'+enhancement(s.gear,id):'强化失败   ·   已消耗金币与素材，等级不变';
+        }else this.forgeNote={max:'已达到强化上限',gold:'金币不足',materials:'素材不足，请查看右侧来源',unavailable:'先获得一件可穿戴的装备'}[result];
+    }
     get inspected(){return codeFor(this.gearJob,this.gearSlot,this.gearGrade)}
     get bestDrop(){
         return this.battle?.drops.reduce((a,v)=>a<0||quality(v)>=quality(a)?v:a,-1)??-1;
     }
     private showGear(){
-        if(!['road','home','result','epics'].includes(this.screen)||this.parent)return;
+        if(!['road','home','result','epics','journey'].includes(this.screen)||this.parent)return;
         this.gearBack=this.screen;
         const s=this.save,recent=this.screen==='result'?this.bestDrop:-1;
         this.gearJob=recent>=0&&owner(recent)<12?owner(recent):s.hero;
@@ -53,23 +96,32 @@ export class Game {
     }
     parent:Battle|null=null;
 
-    get nextSteps(){return routesFrom(this.save,this.save.stage)}
+    get suggested(){return nearest(progress(this.save).lv)}
+    // Prefer patrols with multiple rolls and no armor penalty when a boss is too strong.
+    get farming(){
+        const {lv,gear}=stats(this.save);
+        return ladder.reduce((best,id)=>id<22&&!isArena(id)&&entryLevel(id)<=lv&&
+            armorAt(entryLevel(id))<=gear.pen?id:best,0);
+    }
+    get listed(){return districts[this.chapter]}
+    selectDungeon(id:number){
+        if(!ladder.includes(id))return;
+        this.focus=id;this.chapter=district(id);
+    }
     atlas(id:number){
         this.battle=this.parent=null;
-        this.focus=id;this.chapter=regionId(id);
+        this.selectDungeon(id);
         this.go('journey');
     }
     private enterVault(i:number,field:boolean){
         if(!hasVault(i))return;
-        if(!canVisit(this.save,i))return this.toast(requirement(i));
-        if(!hasPower(this.save,regionId(i)))return this.toast('先通关 '+stageCode(powerStage(regionId(i)))+' 学会'+powers[regionId(i)]);
-        if(!vaultOpen(this.save,i)&&!field)return this.toast('请先点亮入口  ·  '+portals[vaultIndex(i)][2]);
+        if(!vaultOpen(this.save,i))return this.toast(requirement(dungeonId(i,true)));
         this.parent=field?this.battle:null;
         this.save.stage=i;this.persist();
         this.play(true);
     }
     private leaveVault(){
-        if(!this.parent){this.atlas(this.save.stage);return}
+        if(!this.parent){this.atlas(dungeonId(this.save.stage,true));return}
         this.battle=this.parent;this.parent=null;
         this.acc=0;this.go('fight');
         this.battle.inv=Math.max(this.battle.inv,1);
@@ -103,9 +155,8 @@ export class Game {
     get objective(){
         const s=this.save,t=activeTrial(s);
         if(t!==undefined&&canVisit(s,trials[t][0]))return trials[t][0];
-        if(canVisit(s,s.stage)&&!s.completed[s.stage])return s.stage;
-        const next=titles.findIndex((_,i)=>canVisit(s,i)&&!s.completed[i]);
-        return next<0?s.stage:next;
+        const best=this.suggested;
+        return best<22?best:s.platform?ladder[ladder.indexOf(best)-1]:parentGate(best);
     }
     road(){
         this.battle=this.parent=null;
@@ -147,7 +198,7 @@ export class Game {
         }
         if(s.trials[id]===1)return this.navigate(trials[id][0],true);
         if(transfer(s,id)){
-            this.persist();this.road();this.sfx('up');this.toast('转职成功  ·  '+heroes[id].name+'    按 H 分配技能点');
+            this.persist();this.road();this.sfx('up');this.toast('转职成功  ·  获得专属魔法武器    按 H 学习');
         }
     }
     save: Save = fresh();
@@ -185,11 +236,12 @@ export class Game {
     constructor(public storage: Pick<Storage, 'getItem' | 'setItem'>, public sound: (s: string) => void, public music: (v: boolean, volume: number, voices: boolean, effects: boolean) => void) {
         try {
             const data = JSON.parse(storage.getItem(slot) || 'null');
-            if (data && data.rank?.length === 12 && data.xp?.length === 12 && data.stars?.length === titles.length && data.skills?.length===12 && data.skills.every((v:number[])=>v.length===5&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=3)) && titles[data.stage] && heroes[data.hero])
+            if (data && data.rank?.length === 12 && data.xp?.length === 12 && data.skills?.length===12 && data.skills.every((v:number[])=>v.length===5&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=3)) && titles[data.stage] && heroes[data.hero])
                 this.save = migrate(data);
         }
         catch { }
         restoreJobs(this.save);
+        if(!canVisit(this.save,this.save.stage))this.save.stage=this.objective;
         this.world=new World(this.save,this.sfx,()=>this.persist());
     }
     sfx = (s: string) => {
@@ -206,11 +258,13 @@ export class Game {
     } }
     toast(t: string) { this.notice = t; this.ttl = 2; }
     clear() { this.world?.stop(); this.heldCodes.clear(); this.keys = {}; this.held.clear(); this.stick = null; }
-    go(s: Screen) { this.screen = s; this.clear(); this.controls = []; this.ttl = 0; }
+    go(s: Screen) { this.inspectCam=null; this.screen = s; this.clear(); this.controls = []; this.ttl = 0; }
     play(vault=false) {
+        const id=dungeonId(this.save.stage,vault);
+        if(vault&&!hasVault(this.save.stage)||!canVisit(this.save,id))return this.toast(requirement(id));
         if(!vault)this.parent=null;
         this.gain='';this.questNote='';
-        this.battle = new Battle(this.save, this.save.stage, this.sfx,0,vault);
+        this.battle = new Battle(this.save, this.save.stage, this.sfx,0,vault,false,!this.save.platform);
         this.go('fight');
         this.acc = 0;
         this.sfx(this.battle.boss?'roar':'start');
@@ -219,24 +273,28 @@ export class Game {
         const b = this.battle!, s = this.save, i = b.stage;
         if(!b.finished||b.collected||b.training)return;
         b.collected=true;
+        b.materials.forEach((n,k)=>s.gear.materials[k]+=n);
         for(const id of b.drops)b.salvaged+=receive(s.gear,id);
         b.coins+=b.salvaged;
         this.lastLevel = stats(s).lv;
         if(b.finished===1&&!b.vault&&!b.epic){
-            if(baseJobs.includes(s.hero)&&!s.practiceWins[s.hero][i]){
+            if(!s.practiceWins[s.hero][i]){
                 s.practiceWins[s.hero][i]=true;
-                b.xp+=180;this.questNote='职业首胜  ·  额外经验 +180';
+                this.questNote='职业首胜  ·  获得额外经验';
             }
             for(const id of branches(s.hero)){
                 if(s.hero!==roots[id]||s.trials[id]!==1||trials[id][0]!==i)continue;
                 if(passedTrial(id,b)){
                     s.trials[id]=2;
                     this.questNote=heroes[id].name+'试炼完成  ·  回营按 T 交付';
-                }else this.questNote='试炼尚未完成  ·  '+trials[id][2];
+                }else this.questNote='试炼尚未完成  ·  '+trialHint(id,s.platform);
             }
         }
         s.xp[s.hero] += b.xp;
         s.gold += b.coins;
+        const level=progress(s).lv;
+        const learned=skillLevels.findIndex(t=>t[0]>this.lastLevel&&t[0]<=level);
+        if(learned>=0&&!this.questNote.includes('试炼'))this.questNote='可学习  ·  '+heroes[s.hero].skills[learned][0]+'    返回大世界按 H';
         if(this.lastLevel<18&&stats(s).lv>=18&&baseJobs.includes(s.hero))this.questNote='已达 18 级  ·  按 T 寻找转职导师';
         if(b.epic){
             if(b.finished===1){
@@ -244,6 +302,7 @@ export class Game {
                 this.gain='史诗讨伐成功   ·   累计击败 '+s.gear.wins[b.region]+' 次';
             }
         } else if (b.finished === 1 && b.vault) {
+            s.clearedVaults[vaultIndex(i)]=true;
             const id=vaultReward(i);
             this.gain=s.relics[id]?'秘境已探索':'获得遗物  ·  '+relics[id][0]+'    营地按 C 装配';
             s.relics[id]=true;
@@ -251,10 +310,9 @@ export class Game {
             const r=regionId(i);
             if(!s.completed[i]){
                 if(i<21&&i%7===0)this.gain='获得遗物  ·  '+relics[r*4][0]+'    营地按 C 装配';
-                if(i%7===3)this.gain='学会'+powers[r]+'  ·  '+powerUse[r];
+                if(i%7===3)this.gain='学会'+powers[r]+'  ·  '+(b.chambers?['空中按空格第三跳','空中 Shift 延长冲刺','空中按 G 震击地面'][r]:powerUse[r]);
                 if(i===6)this.gain='击败铁甲卫  ·  全职业开启第三个遗物槽';
             }
-            s.stars[i] = Math.max(s.stars[i], b.stars);
             grantRoute(s,i);
         }
         this.go('result');
@@ -266,6 +324,26 @@ export class Game {
         if (a === '')
             return;
         this.sfx('tap');
+        if(a==='mode'&&this.screen==='journey'){
+            s.platform=!s.platform;this.persist();return;
+        }
+        if(a==='drink'&&this.screen==='fight'){this.battle!.drink();return}
+        if(a.startsWith('door')&&this.screen==='fight'){this.battle!.travel(Number(a.slice(4)));return}
+        if(a==='forge'&&['road','home','gear'].includes(this.screen))return this.openForge();
+        if(this.screen==='forge'){
+            if(a==='forgeExit')return this.go(this.forgeBack);
+            if(a==='upgrade')return this.temper();
+            if(a==='forgeNext'||a==='forgePrev'){
+                const ids=this.forgeList;
+                if(ids.length)this.forgeItem=ids[(ids.indexOf(this.forgeItem)+(a==='forgeNext'?1:-1)+ids.length)%ids.length];
+                this.forgeNote='';return;
+            }
+            if(a.startsWith('source')){
+                const kind=Number(a.slice(6));
+                if(Number.isInteger(kind)&&materials[kind])this.atlas(this.sourceFor(kind));
+                return;
+            }
+        }
         if(a==='gear')return this.showGear();
         if(this.screen==='gear'){
             if(a==='gearExit')return this.go(this.gearBack);
@@ -294,11 +372,15 @@ export class Game {
         if(a==='road'){this.road();return}
         if(a==='camp'){this.road();this.world.warp(homeX,578);this.sfx('checkpoint');return}
         if(a==='roster'){this.go('home');return}
-        if(a==='forge'){this.go('forge');return}
         if(a==='jobs')return this.showJobs(this.job);
         if(a==='jobAction')return this.progressJob();
         if(a.startsWith('trial')){
             const id=Number(a.slice(5));if(branches(s.hero).includes(id))this.job=id;return
+        }
+        if(a==='sideGate'&&this.screen==='road'){
+            const gate=this.world.near?.stage;
+            if(!s.platform&&gate!==undefined&&hasVault(gate))this.enterVault(gate,false);
+            return;
         }
         if(a==='guide')return this.navigate(this.objective);
         if(a==='interact'){
@@ -309,7 +391,7 @@ export class Game {
         if(a.startsWith('place')){
             const p=places[Number(a.slice(5))];
             if(!p)return;
-            if(p.x>this.world.limit)return this.toast(requirement(regionId(p.stage)*7));
+            if(p.stage>=0&&!canVisit(s,p.stage))return this.toast(requirement(p.stage));
             if(this.world.near===p)this.visit(p);else this.world.guide(p,p.stage<0);
             return;
         }
@@ -318,20 +400,26 @@ export class Game {
         if(a==='opponent+'||a==='opponent-'){this.practice(this.target+(a==='opponent+'?1:-1));return}
         if(a==='difficulty'&&(this.screen==='home'||this.screen==='road')){
             s.veteran=!s.veteran;
-            this.toast(s.veteran?'强敌模式  ·  恢复量降低 35%，通关金币增加 35%':'标准模式  ·  敌人强度随关卡提升');
+            this.toast(s.veteran?'强敌模式  ·  恢复量降低 35%，击杀金币增加 35%':'标准模式  ·  敌人强度随副本等级提升');
             this.persist();return;
         }
         if(a==='book'){this.entry=this.screen;this.go('book');return}
         if(a.startsWith('tab')){
-            const tab=Number(a.slice(3));
-            this.chapter=tab;this.focus=regionId(s.stage)===tab?s.stage:tab*7;return;
+            const ids=districts[Number(a.slice(3))];if(ids)this.selectDungeon(ids.includes(this.suggested)?this.suggested:ids[0]);return;
         }
-        if(a.startsWith('node')){this.focus=Number(a.slice(4));return}
+        if(a.startsWith('node')){this.selectDungeon(Number(a.slice(4)));return}
+        if(a==='farm'&&!this.parent&&(this.screen==='journey'||this.screen==='result'))return this.atlas(this.farming);
+        if(a==='suggest')return this.selectDungeon(this.suggested);
         if(a==='depart'){
             if(!canVisit(s,this.focus))return this.toast(requirement(this.focus));
-            return this.navigate(this.focus,true);
+            if(this.focus>=22)return this.enterVault(parentGate(this.focus),false);
+            s.stage=this.focus;s.foundGates[this.focus]=true;this.persist();this.play();return;
         }
-        if(a==='vault')return this.enterVault(this.focus,false);
+        if(a==='track'){
+            if(!canVisit(s,this.focus))return this.toast(requirement(this.focus));
+            return this.navigate(parentGate(this.focus),true);
+        }
+        if(a==='vault')return this.enterVault(parentGate(this.focus),false);
         if(a==='return')return this.leaveVault();
         if(a==='down'&&this.screen==='fight'){
             const b=this.battle!;
@@ -348,14 +436,16 @@ export class Game {
         if(a==='back'){this.go(this.previous);return}
         if(a.startsWith('item')){this.chosen=Number(a.slice(4));return}
         if(a==='locate'||(a==='equip'&&!s.relics[this.chosen]))
-            return this.atlas(Math.floor(this.chosen/4)*7+Math.max(0,this.chosen%4-1));
+            return this.atlas(this.chosen%4?22+Math.floor(this.chosen/4)*3+this.chosen%4-1:Math.floor(this.chosen/4)*7);
         if(a==='equip')return this.equip();
         if(a==='resetSkills'){
-            s.skills[s.hero]=[1,1,0,0,0];this.persist();this.toast('已返还技能点');return
+            s.skills[s.hero]=[1,0,0,0,0];this.persist();this.toast('已返还技能点');return
         }
         if(a.startsWith('learn')){
             const i=Number(a.slice(5)),r=s.skills[s.hero];
             if(!heroes[s.hero].skills[i]||r[i]>=3)return this.toast('已达到最高阶');
+            const min=skillLevels[i][r[i]];
+            if(progress(s).lv<min)return this.toast('需要 Lv. '+min+' 才能'+(r[i]?'强化':'学习'));
             if(points(s)<1)return this.toast('升级可获得技能点，也可以重置分配');
             r[i]++;this.persist();this.sfx('up');
             this.toast((r[i]===1?'已学会  ':'已强化  ')+heroes[s.hero].skills[i][0]+'  ·  '+r[i]+' 阶');return
@@ -371,6 +461,7 @@ export class Game {
             }
             if (id !== s.hero) {
                 s.hero = id;
+                if(!canVisit(s,s.stage))s.stage=this.objective;
                 this.intro = .27;
                 this.sfx('choose');
                 this.persist();
@@ -405,20 +496,6 @@ export class Game {
                     if(a==='effectsOn' && s.effectsOn) this.sfx('steelHit');
                     this.persist();
                     break;
-                case 'upgrade': {
-                    const st = stats(s);
-                    if (st.rank >= 15)
-                        return this.toast('武器已满阶');
-                    if (s.gold < st.cost)
-                        return this.toast('还差 ' + (st.cost - s.gold) + ' 枚金币，可在关卡中收集');
-                    s.gold -= st.cost;
-                    s.rank[s.hero]++;
-                    this.sfx('up');
-                    this.persist();
-                    const next = stats(s);
-                    this.toast('强化成功    攻击 +' + (next.atk - st.atk) + '    生命 +' + (next.hp - st.hp));
-                    break;
-                }
                 case 'play':
                     if(this.battle?.epic)return this.epicRun(this.battle.region);
                     this.play(!!this.battle?.vault);
@@ -426,19 +503,13 @@ export class Game {
                 case 'next': {
                     if(this.battle?.epic)return this.act('home');
                     if(this.battle?.vault)return this.leaveVault();
-                    const next=this.nextSteps;
-                    if(!next.length)return this.road();
-                    s.stage=next[0];this.persist();this.road();
-                    if(next.length===1)this.world.guide(gates[s.stage]);
-                    else this.toast('岔路已开启  ·  选择沿途的任一入口');
-                    break;
+                    this.atlas(this.suggested);return;
                 }
                 case 'home':
                     if(this.battle?.epic){
                         this.battle=null;this.go('epics');return;
                     }
-                    if(this.screen==='result'&&this.battle?.finished===1&&!this.battle.vault)
-                        s.stage=this.nextSteps[0]??s.stage;
+                    if(this.screen==='result'&&this.battle?.finished===1&&!this.battle.vault)s.stage=this.objective;
                     this.persist();
                     if((this.screen==='book'&&this.entry==='home')||this.screen==='help'){this.go('home');return}
                     this.road();
@@ -447,7 +518,7 @@ export class Game {
                     this.go('help');
                     break;
                 case 'journey':
-                    this.atlas(s.stage);
+                    this.atlas(this.suggested);
                     break;
                 case 'pause':
                     if(this.battle?.finished)return;
@@ -461,17 +532,43 @@ export class Game {
     key(code: string, down: boolean, repeat = false) {
         if (down)
             this.listen();
-        const key = bindings[code];
+        const binding=(k:string):Command=>this.battle?.chambers&&['KeyW','ArrowUp'].includes(k)?'up':
+            this.battle?.chambers&&['KeyS','ArrowDown'].includes(k)?'down':bindings[k];
+        const key=binding(code);
         if (!down) {
             this.heldCodes.delete(code);
             if (key) {
                 // Releasing a secondary binding must not release a held arrow.
-                this.keys[key] = Array.from(this.heldCodes).some(k => bindings[k] === key);
+                this.keys[key] = Array.from(this.heldCodes).some(k => binding(k) === key);
             }
             return;
         }
         if (repeat)
             return;
+        if(this.screen==='fight'&&this.battle?.chambers&&!this.battle.finished){
+            if(code==='F2'||(this.inspectCam!==null&&code==='Escape')){
+                this.inspectCam=this.inspectCam===null?this.battle.cam:null;
+                this.clear();
+                this.controls=[];
+                this.ttl=0;
+                return;
+            }
+            if(this.inspectCam!==null){
+                if(key==='left'||key==='right')this.heldCodes.add(code);
+                return;
+            }
+        }
+        if(code==='KeyK'&&['road','home','gear'].includes(this.screen)){this.act('forge');return}
+        if(this.screen==='forge'){
+            if(['Escape','KeyK','KeyP'].includes(code))this.act('forgeExit');
+            if(code==='ArrowRight'||code==='ArrowLeft')this.act(code==='ArrowRight'?'forgeNext':'forgePrev');
+            if(code==='Enter')this.act('upgrade');
+            if(code==='KeyF'){
+                const req=recipe(this.save.gear,this.forgeItem);
+                this.act('source'+(this.forgeItem<0?0:req.cores>this.save.gear.materials[4]?4:req.kind));
+            }
+            return;
+        }
         if(this.screen==='gear'){
             if(['Escape','KeyU','KeyP'].includes(code))this.act('gearExit');
             if(code==='KeyF')this.act('best');
@@ -483,13 +580,16 @@ export class Game {
             if(this.gearSlot<7&&baseJobs.includes(this.gearJob))this.gearGrade%=2;
             return;
         }
-        if(code==='KeyU'&&['road','home','epics','result'].includes(this.screen)){this.act('gear');return}
+        if(code==='KeyU'&&['road','home','epics','result','journey'].includes(this.screen)){this.act('gear');return}
         if(code==='KeyL'&&['road','home'].includes(this.screen)){this.act('epics');return}
         if(this.screen==='epics'){
             if(['KeyL','Escape','KeyP'].includes(code))this.road();
             if(code==='ArrowRight'||code==='ArrowLeft')this.epicIndex=(this.epicIndex+(code==='ArrowLeft'?2:1))%3;
             if(code==='Enter')this.act('raid'+this.epicIndex);
             return;
+        }
+        if(code==='KeyF'&&(this.screen==='journey'||this.screen==='result'&&this.battle?.finished===-1)){
+            this.act('farm');return;
         }
         if(code==='KeyB') {this.act('bones'); return;}
         if (code === 'Escape' || code === 'KeyP') {
@@ -508,7 +608,7 @@ export class Game {
             this.heldCodes.add(code);
             if(code==='Space')this.world.jump();
             const actions:Record<string,string>={KeyV:'difficulty',KeyI:'roster',KeyT:'jobs',KeyG:'practice',
-                KeyM:'journey',KeyC:'relic',KeyH:'book',KeyN:'guide',KeyE:'interact',Enter:'interact',KeyR:'camp'};
+                KeyZ:'sideGate',KeyM:'journey',KeyC:'relic',KeyH:'book',KeyN:'guide',KeyE:'interact',Enter:'interact',KeyR:'camp'};
             if(actions[code])this.act(actions[code]);
             return;
         }
@@ -519,9 +619,12 @@ export class Game {
             if(code==='Enter'||code==='KeyE')this.act('jobAction');
             return;
         }
-        if(this.screen==='forge'){if(code==='Enter')this.act('upgrade');return}
         if (this.screen === 'fight') {
-            if(code==='ArrowDown'||code==='KeyS'){this.act('down');return}
+            if(this.battle?.chambers){
+                if(code==='KeyH'){this.battle.drink();return}
+                if(code==='Enter'){this.battle.travel(this.battle.nextRoom);return}
+                if(code==='KeyG'&&this.battle.ground<0){this.act('down');return}
+            }else if(code==='ArrowDown'||code==='KeyS'){this.act('down');return}
             if(this.battle!.training){
                 if(code==='BracketLeft'||code==='BracketRight')this.act(code==='BracketLeft'?'opponent-':'opponent+');
                 if(code==='KeyZ')this.act('slomo');
@@ -549,18 +652,16 @@ export class Game {
             }
         }
         else if(this.screen==='journey'){
-            const off=this.focus%7, base=this.chapter*7;
             if(code==='KeyM')this.act('home');
+            if(code==='KeyX')this.act('mode');
             if(code==='KeyC')this.act('relic');
             if(code==='Enter')this.act('depart');
-            if(code==='KeyR'&&this.chapter<3&&off<3)this.act('vault');
-            if(code==='BracketLeft'||code==='BracketRight')this.act('tab'+((this.chapter+(code==='BracketLeft'?3:1))%4));
-            if(this.chapter===3)return;
-            const nav:Record<string,number[]>={
-                ArrowRight:[1,3,3,4,6,6,6],ArrowLeft:[0,0,0,1,3,3,4],
-                ArrowUp:[1,1,1,4,4,4,4],ArrowDown:[2,2,2,5,5,5,5]
-            };
-            if(nav[code])this.act('node'+(base+nav[code][off]));
+            if(code==='KeyN')this.act('track');
+            if(code==='KeyR')this.act('suggest');
+            if(code==='BracketLeft'||code==='BracketRight')
+                this.act('tab'+((this.chapter+(code==='BracketLeft'?2:1))%3));
+            const step:Record<string,number>={ArrowUp:-1,ArrowDown:1,ArrowLeft:-6,ArrowRight:6};
+            if(step[code])this.selectDungeon(this.listed[clamp(this.listed.indexOf(this.focus)+step[code],0,this.listed.length-1)]);
         }
         else if(this.screen==='relic'){
             if(code==='Enter')this.act('equip');
@@ -576,7 +677,7 @@ export class Game {
         else if (code === 'Enter' && this.screen === 'pause')
             this.act('resume');
         else if (code === 'Enter' && this.screen === 'result')
-            this.act(this.battle!.epic?'play':this.battle!.finished === 1 && (this.battle!.vault||this.save.stage < titles.length-1) ? 'next' : 'play');
+            this.act(this.battle!.epic?'play':this.battle!.finished === 1 ? 'next' : 'play');
     }
     hit(x: number, y: number) {
         for (let i = this.controls.length - 1; i >= 0; i--) {
@@ -587,6 +688,7 @@ export class Game {
         return '';
     }
     pointer(type: string, id: number, x: number, y: number) {
+        if(this.inspectCam!==null)return;
         this.hoverX = x;
         this.hoverY = y;
         if (type === 'up') {
@@ -642,6 +744,12 @@ export class Game {
         }
         if (this.screen !== 'fight')
             return;
+        if(this.inspectCam!==null){
+            const down=(code:string)=>this.heldCodes.has(code);
+            const dir=Number(down('ArrowRight')||down('KeyD'))-Number(down('ArrowLeft')||down('KeyA'));
+            this.inspectCam=clamp(this.inspectCam+dir*dt*720,0,this.battle!.map.length-roomView);
+            return;
+        }
         const input = { ...this.keys };
         this.held.forEach(k => input[k] = true);
         if (this.stick) {
@@ -656,7 +764,7 @@ export class Game {
             if(b.atPortal&&!this.save.waypoints[vaultIndex(b.stage)]){
                 this.save.waypoints[vaultIndex(b.stage)]=true;
                 this.persist();this.sfx('checkpoint');
-                b.announce(hasPower(this.save,b.region)?'已点亮秘境  ·  按 ↓ 进入':'入口已记录  ·  学会'+powers[b.region]+'后可传送');
+                b.announce(vaultOpen(this.save,b.stage)?'秘境已开放  ·  按 ↓ 进入':'秘境  ·  '+requirement(dungeonId(b.stage,true)));
             }
             this.acc -= 1 / 120;
             if (this.battle!.finished && this.battle!.resultDelay <= 0) {

@@ -2,15 +2,24 @@
 // Usage: node tools/offline.cjs output.html  (requires typescript)
 const fs=require('node:fs'),path=require('node:path'),ts=require('typescript')
 const read=(p)=>fs.readFileSync(path.resolve(__dirname,'../assets/'+p))
+const gallery=process.argv.includes('--scenery')
+const scenery=gallery?JSON.parse(fs.readFileSync(path.join(__dirname,'room-art.json'),'utf8')):null
 const res={}
 for(const f of fs.readdirSync(path.resolve(__dirname,'../assets/resources'))){
  const [k,ext]=f.split('.');if(['icons','monsters'].includes(k))continue;if(f.endsWith('.meta')||!['png','jpg','mp3'].includes(ext))continue
+ if(gallery&&!Object.hasOwn(scenery,k))continue
  res[k]='data:'+({png:'image/png',jpg:'image/jpeg',mp3:'audio/mpeg'}[ext])+';base64,'+read('resources/'+f).toString('base64')
 }
-const modules=['Frames','Tactics','Gear','Content','Viewport','Tracks','Skins','Skeleton','TextureRegions','Arcana','Motion','Sorcery','Puppet','Beasts','Battle','Foley','World','Game','Paint'].map(name=>{
+const modules=['Frames','Tactics','Gear','Dungeons','Rooms','Content','Viewport','Tracks','Skins','Skeleton','TextureRegions','Arcana','Motion','Sorcery','Puppet','Beasts','Architecture','Battle','Foley','World','Game','Paint'].map(name=>{
  const src=ts.transpileModule(read('scripts/'+name+'.ts').toString(),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
  return '((exports)=>{'+src.outputText+'})(mod["./'+name+'"]={});'
 }).join('\n')
+if(gallery){
+ const template=fs.readFileSync(path.join(__dirname,'scenery.html'),'utf8')
+ const src=modules+'\nconst images='+JSON.stringify(res)
+ fs.writeFileSync(process.argv[2],template.replace('/* BUNDLE */',()=>src))
+ return
+}
 fs.writeFileSync(process.argv[2]||'MonsterWar.html',`<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>魔物战争 · 断界远征  |  PC</title>
 <style>
 *{margin:0;box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -33,16 +42,16 @@ const music=(v,volume,voices,effects)=>{
 }
 let store;try{store=localStorage}catch{store={getItem:()=>null,setItem:()=>{throw Error()}}}
 const g=new Game(store,cues.play,music),paint=new Paint(ctx,g,images)
-const {fitWindow,pointAt,webInsets}=mod['./Viewport']
+const {fitWindow,pointAt,webInsets,desktopPixels}=mod['./Viewport']
 function layout(){
  const vv=window.visualViewport,w=Math.round(vv?.width||innerWidth),h=Math.round(vv?.height||innerHeight)
  if(w<=0||h<=0)return
  const v=fitWindow(w,h,webInsets(w,h),undefined,navigator.maxTouchPoints>0)
- const d=Math.min(2048/Math.max(w,h),Math.max(1,devicePixelRatio||1))
+ const pixels=desktopPixels(w,h,devicePixelRatio)
  c.style.width=w+'px';c.style.height=h+'px'
  c.style.left=(vv?.offsetLeft||0)+'px';c.style.top=(vv?.offsetTop||0)+'px'
- if(c.width!==Math.round(w*d))c.width=Math.round(w*d)
- if(c.height!==Math.round(h*d))c.height=Math.round(h*d)
+ if(c.width!==pixels.width)c.width=pixels.width
+ if(c.height!==pixels.height)c.height=pixels.height
  if(v.portrait&&!g.view.portrait)g.blur()
  if(v.w!==g.view.w||v.h!==g.view.h||v.x!==g.view.x||v.y!==g.view.y){g.clear();g.controls.length=0}
  g.view=v

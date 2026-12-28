@@ -1,10 +1,14 @@
-import {epicReady,rollGear,itemName,quality,tones} from './Gear';
+import {roomMap,roomTitles,doorway,roomView,platePosition,limitX,limitLane,firstWall,detour} from './Rooms';
+import {buildDistrict} from './Architecture';
+import {entryLevel,rankLimit,skillScale,armorAt,throughput,encounters,recovery} from './Dungeons';
+import {dungeonId,canVisit,needed,requirement} from './Content';
+import {epicReady,rollGear,itemName,quality,tones,codeFor,materialDrop,materials,mineralColors} from './Gear';
 import {beastBones} from './Beasts';
 import {modeFor,moveOf,windTime,reach} from './Tactics';
 import {skillTime,resonates,vaultCourse,powerUse,hasPower,hasVault,portals,vaultIndex,awakened} from './Content';
 import {battleZoom,heroScale,strideLength,bowRelease,volleyRelease,volleyStep} from './Tracks';
 import { course, Save, heroes, stats, clamp, enemyName, regionId, colors, W, ClassDef } from './Content';
-export type Command = 'left' | 'right' | 'jump' | 'atk' | 'q' | 'e' | 'r' | 't' | 'y' | 'dash';
+export type Command = 'up'|'down'|'left' | 'right' | 'jump' | 'atk' | 'q' | 'e' | 'r' | 't' | 'y' | 'dash';
 export type Input = Partial<Record<Command, boolean>>;
 export type Effect = {
     channel:number;
@@ -27,6 +31,7 @@ type Foe = {
     max: number;
     height: number;
     deck: number;
+    cell:number; lane:number; pack:number; flank:number; home:number; awake:boolean;
     mode: string;
     boss: boolean;
     elite: boolean;
@@ -44,7 +49,8 @@ type Foe = {
     death: number;
     burn: number; mark:number; launch:number; gait:number; pace:number;
 };
-type Shot = { channel: number;
+type Shot = { channel: number; lane?:number;
+    depth:number; depthRate:number; targetDepth:number;
     x: number;
     y: number;
     vx: number;
@@ -71,14 +77,160 @@ type Event = {
     run: () => void;
 };
 // Standard mode uses only the stage and species, so upgrades always retain their value.
-export function enemyLife(stage:number,id:number,elite=false,captain=false){
-    const chapter=regionId(stage);
-    if(id>=66||captain&&stage%7===6)return [7200,11500,17800,21500][chapter];
-    const base=(102+chapter*62+stage*7)*(1+(id%5)*.09);
-    return Math.round(base*(1.65+stage*.05)*(captain?2.95:elite?1.68:1));
+export function enemyLife(stage:number,id:number,elite=false,captain=false,vault=false){
+    const lv=entryLevel(dungeonId(stage,vault));
+    // Let early weapons matter. Mid-game elites withstand a full opening combo.
+    const boost=(captain?.12:elite?.22:.26)+Math.min(.18,(lv-1)*.005);
+    const life=(83+lv*7.7+lv*lv*.29)*(1+(id%5)*.055)*(1+boost);
+    if(!vault&&captain&&(stage%7===6||stage===21))return Math.round(life*(13+lv*.13));
+    return Math.round(life*(captain?(vault?6:3.7)+lv*.035:elite?1.6:1));
 }
 export class Battle {
+    chambers:ReturnType<typeof roomMap>|null=null;
+    elapsed=0;
+    // Only the current room needs AI, projectile collision or target queries.
+    private occupants:Foe[][]=[];
+    get foes(){return this.occupants[this.room]??this.mobs}
+    get exits(){
+        const path=this.chambers;
+        return path?path.cells[this.room].doors.map(d=>({...d,...doorway(path.cells,this.room,d)})):[];
+    }
+    get runeX(){return Math.round(this.map.length*.49)}
+    get runeY(){return 383}
+    private alert(m:Foe){
+        if(m.awake)return;
+        for(const f of this.foes)if(m.pack===f.pack){
+            f.awake=true;
+            f.cd=Math.max(f.cd,.4+((f.home*7)%127)/150);
+        }
+    }
+    // Keep the weapon and trailing cloak inside the viewport at either end.
+    private boundX(x:number){
+        const margin=this.chambers?106:38;
+        if(this.chamber)x=limitX(this.chamber.obstacles,this.x,this.lane,x);
+        return clamp(x,margin,this.map.length-margin);
+    }
+    private enemyEndX(m:Foe,x:number){
+        return this.chamber?limitX(this.chamber.obstacles,m.x,m.lane,x):x;
+    }
+    private moveEnemy(m:Foe,x:number){
+        m.x=this.enemyEndX(m,x);
+    }
+    private covered(m:Foe){
+        return this.chamber&&firstWall(this.chamber.obstacles,this.x,this.lane,m.x,m.lane);
+    }
+    private cameraTarget(){
+        return clamp(this.x-roomView*.5+this.vx*.39,0,this.map.length-roomView);
+    }
+    potions=3;
+    potionTime=0;
+    drink(){
+        if(!this.chambers||this.finished||!this.potions||this.potionTime>0||this.hp>=this.st.hp)return;
+        this.potions--;this.potionTime=25;this.heal(this.st.hp*.34);
+        this.effect('burst',this.x,this.y-65,88,'#69efaf',.42);
+        this.sfx('up');
+    }
+    lane=480;
+    private strafe=0;
+    private enteredAt=0;
+    private unlockedAt=0;
+    private volleyAt=0;
+    roomSeal=false;
+    private disabled=false;
+    get switchPlate(){
+        const c=this.chamber;
+        if(!c||this.room===0||c.cleared||this.inBossRoom||this.disabled||!this.rule)return;
+        return platePosition(c);
+    }
+    get chamber(){return this.chambers?.cells[this.room]}
+    get branchClears(){return this.chambers?.cells.filter(c=>c.side&&c.cleared).length??0}
+    get nextRoom(){
+        const cell=this.chamber;
+        if(!cell)return -1;
+        return cell.side?cell.doors[0].to:this.room+1;
+    }
+    get inBossRoom(){return this.chambers?.end===this.room}
+    get runeNeeded(){return this.inBossRoom&&[3,10,17].includes(this.rule)&&!this.roomSeal}
+    get remaining(){return this.foes.reduce((count,m)=>count+Number(m.hp>0&&this.active(m)),0)}
+    get roomName(){
+        const cell=this.chamber;
+        return cell?(this.inBossRoom?'首领殿堂':cell.side?'物资库':roomTitles[this.region][cell.theme]):'';
+    }
+    travel(to:number){
+        const c=this.chamber,path=this.chambers,door=c?.doors.find(d=>d.to===to);
+        if(!path||!c?.cleared||!door||this.finished||this.time<this.unlockedAt+.23)return;
+        this.room=to;this.disabled=false;this.diving=false;this.bowLock=0;
+        this.queue=[];this.fx=[];this.shots=[];this.hazards=[];
+        const dst=path.cells[to],entry=doorway(path.cells,to,dst.doors.find(d=>path.cells[d.to]===c)!);
+        this.map.length=this.map.decks[0].w=dst.width;
+        this.map.gate=dst.width-40;
+        this.x=entry.x+door.dx*108;
+        this.lane=this.y=entry.y+door.dy*52;
+        this.map.decks[0].y=this.lane;
+        this.ground=0;this.face=this.x>dst.width*.5?-1:1;
+        this.vx=this.vy=this.strafe=this.buffer=this.dash=this.jumps=this.attack=0;
+        this.cam=this.cameraTarget();
+        this.pending=-1;this.castUntil=this.time;this.inv=.7;
+        this.enteredAt=this.time;this.volleyAt=this.time+2.7;
+        this.boss=this.inBossRoom?this.captain:null;
+        this.sfx(this.inBossRoom?'roar':'start');
+        this.announce(this.inBossRoom?enemyName(this.captain!.id)+'   ·   '+encounters[this.rule][0]:
+            path.cells[to].cleared?'已清理   ·   '+this.roomName:this.roomName+(path.cells[to].side?'   ·   击败精英获取素材':''));
+    }
+    private roomStep(input:Input){
+        const cell=this.chamber;
+        if(!cell||this.finished)return;
+        if(this.runeNeeded&&Math.abs(this.x-this.runeX)<78&&Math.abs(this.lane-this.runeY)<48&&this.ground>=0){
+            this.roomSeal=true;this.sfx('checkpoint');this.announce('符印已点亮   ·   结界解除');
+        }
+        if(!cell.cleared&&!this.remaining){
+            if(this.runeNeeded){if(this.labelTime<=0)this.announce('走到金色符印上解除封锁');return}
+            cell.cleared=true;this.unlockedAt=this.time;
+            this.shots=[];this.hazards=[];this.queue=[];this.sfx('checkpoint');
+            if(this.inBossRoom){
+                this.finish(true);return;
+            }
+            this.heal(this.st.hp*(cell.side?.15:.055));
+            const refill=this.potions<3&&this.foes.some(m=>m.elite);
+            if(refill)this.potions++;
+            this.announce((cell.side?'物资库肃清':'区域肃清')+(refill?'   ·   恢复药 +1':'   ·   出口开启'));
+        }
+        if(cell.cleared){
+            if(this.time-Math.max(this.enteredAt,this.unlockedAt)<.46)return;
+            for(const d of this.exits){
+                if(Math.abs(this.x-d.x)>(d.dy?120:54)||Math.abs(this.lane-d.y)>(d.dy?28:76))continue;
+                if((d.dx<0&&input.left)||(d.dx>0&&input.right)||(d.dy<0&&input.up)||(d.dy>0&&input.down)){
+                    this.travel(d.to);break;
+                }
+            }
+            return;
+        }
+        const plate=this.switchPlate;
+        if(plate&&this.ground>=0&&Math.abs(this.x-plate.x)<60&&Math.abs(this.lane-plate.y)<29){
+            this.disabled=true;
+            this.sfx('checkpoint');this.effect('burst',plate.x,plate.y,85,'#86f4ed',.36);
+            this.announce('机关已关闭   ·   本房间不再触发陷阱');
+        }
+        if(this.time<this.volleyAt||this.disabled||this.rule===0&&!this.inBossRoom)return;
+        this.volleyAt=this.time+(this.veteran?5.4:7.4);
+        const damage=15+this.minLevel,here=this.lane;
+        this.withSource([116,135,146,169][this.region],()=>{
+            if(this.runeNeeded){
+                this.danger(this.x,114,1.36,this.rule===17?'flame':this.rule===3?'root':'spike',damage,here);
+            }else if(cell.side||this.room>0&&!this.inBossRoom){
+                // Crossfire, tracking traps and lanes vary with the building.
+                if(cell.theme===0)this.danger(this.x,102,1.17,'root',damage,here);
+                if(cell.theme===1)for(const dx of [-138,138])this.danger(this.x+dx,92,1.35,'spike',damage,here);
+                if(cell.theme===2)for(let i=0;i<5;i++)this.danger(clamp(this.x,560,cell.width-560)+(i-2)*235,111,1.2+i*.14,'flame',damage,here);
+                if(cell.theme===3)this.danger(this.x+Math.sign(this.vx)*94,137,1.3,'pool',damage,here);
+            }
+            if(this.inBossRoom&&(this.rule===5||this.rule===19)){
+                for(let i=0;i<(this.rule===5?2:5);i++)this.danger(this.rule===5?this.x+(i-.5)*225:clamp(this.x,565,cell.width-565)+(i-2)*246,108,1.1+i*.11,'slam',damage,here);
+            }
+        });
+    }
     map: ReturnType<typeof course>;
+    district:ReturnType<typeof buildDistrict>;
     cfg: ClassDef;
     st: ReturnType<typeof stats>;
     x = 165;
@@ -134,9 +286,18 @@ export class Battle {
     pending=-1; bufferedUntil=0;
     get veteran(){return !this.training&&this.save.veteran}
     get training(){return this.practice!==0}
-    rank(i:number){return this.training?3:this.save.skills[this.save.hero][i]}
+    rank(i:number){return this.training?3:Math.min(this.save.skills[this.save.hero][i],rankLimit(this.st.lv,i))}
+    get dungeon(){return dungeonId(this.stage,this.vault)}
+    get minLevel(){return this.epic?50:entryLevel(this.dungeon)}
+    get armor(){return this.training?0:armorAt(this.minLevel)}
+    get output(){return throughput(this.st.gear.pen,this.armor)}
+    get rule(){return this.training||this.epic?-1:this.dungeon}
+    get rewardUnit(){
+        const lv=this.minLevel,over=Math.max(0,this.st.lv-lv-3);
+        return needed(lv)*(this.epic?1.1:Math.max(.15,1-over*.065));
+    }
     get kit(){return this.save.kits[this.save.hero]}
-    get portal(){return !this.vault&&!this.training&&hasVault(this.stage)}
+    get portal(){return !this.chambers&&!this.vault&&!this.training&&hasVault(this.stage)}
     get portalDeck(){return portals[vaultIndex(this.stage)][0]}
     get portalX(){return this.map.decks[this.portalDeck].x+portals[vaultIndex(this.stage)][1]}
     get atPortal(){return this.portal&&this.ground===this.portalDeck&&Math.abs(this.x-this.portalX)<92}
@@ -155,7 +316,6 @@ export class Battle {
     private breakWall(){
         this.sealed=false;
         this.sfx('crush');
-        this.shake=6;
         this.effect('burst',this.wall,this.map.decks[0].y-95,188,colors[this.region],.54);
         this.announce('封印已破  ·  越过断层');
     }
@@ -164,7 +324,7 @@ export class Battle {
         if(this.sealed&&this.region===2&&deck===0&&Math.abs(this.x-440)<=105)this.breakWall();
         const boost=this.kit.includes(10),r=boost?240:159;
         this.effect('eruption',this.x,this.y,r,'#ff7844',.52);
-        this.shake=5;this.sfx('crush');
+        this.sfx('crush');
         for(const m of this.near(r))this.hit(m,boost?3.2:1.6,.4);
     }
     get ready(){return this.captain?.hp===0&&!this.sealed&&this.map.seals.every(s=>s.clear)&&!this.warden}
@@ -212,13 +372,12 @@ export class Battle {
     queue: Event[] = [];
     camY = 0;
     impact = 0;
-    stars = 0;
     coins = 0;
+    materials=materials.map(()=>0);
     xp = 0;
     kills = 0;
     falls = 0;
     lit = false;
-    shake = 0;
     slow = 0;
     banner = '';
     labelTime = 0;
@@ -231,15 +390,27 @@ export class Battle {
     collected=false;
     region = 0;
     damageTaken = 0;
-    constructor(public save: Save, public stage: number, public sfx: (type: string) => void, public practice=0, public vault=false, public epic=false) {
+    constructor(public save: Save, public stage: number, public sfx: (type: string) => void, public practice=0, public vault=false, public epic=false,roomMode=false) {
+        if(!practice&&!epic&&((vault&&!hasVault(stage))||!canVisit(save,this.dungeon)))
+            throw new Error(requirement(this.dungeon));
         const special=practice>=66&&practice<=68;
         if((epic||special)&&!epicReady(save,stats(save).lv))throw new Error('转职且达到 50 级才能挑战史诗首领');
         if(epic&&(practice||vault||![6,13,20].includes(stage)))throw new Error('史诗副本入口无效');
         this.map = vault?vaultCourse(stage):course(stage,practice);
         this.region = regionId(stage);
-        if(epic)this.map.spawns[0].id=66+this.region;
+        if(roomMode&&!practice&&!epic){
+            this.chambers=roomMap(this.dungeon,this.map);
+            this.map=this.chambers.map;
+            this.occupants=this.chambers.cells.map(()=>[]);
+            this.volleyAt=4;
+        }
+        this.district=buildDistrict(practice||this.chambers?-1:this.dungeon,this.map.decks,this.region,this.map.arena);
+        if(epic){
+            this.map.spawns=this.map.spawns.filter(f=>f.captain);
+            this.map.spawns[0].id=66+this.region;
+        }
         this.st = stats(save);
-        this.sealed=vault&&this.region>0;
+        this.sealed=!this.chambers&&vault&&this.region>0;
         if(this.kit.includes(1))this.guard=Math.round(this.st.hp*.18);
         this.cfg = heroes[save.hero];
         this.x = this.map.arena ? 255 : 165;
@@ -249,20 +420,28 @@ export class Battle {
             const { id, at, deck } = sp, boss = id >= 66||!!(this.map.arena&&sp.captain);
             const mode = modeFor(id);
             const elite=!!sp.elite&&id<66;
-            const base=epic?[64000,79000,96000][this.region]:enemyLife(stage,id,elite,sp.captain);
+            const prior=enemyLife(stage,id,elite,sp.captain,vault);
+            const marathon=!vault&&(stage%7===6||stage===21);
+            const endurance=boss?(marathon?1.85:vault?2.55:3.35):elite?2.5:1.9;
+            const base=epic?[88000,109000,132000][this.region]:this.chambers?Math.round(prior*endurance):prior;
             // Veteran enemies have a minimum strength for returning high-level parties.
-            const baseline=Math.round(35*(1+.09*(this.st.lv-1)+.085*this.st.rank));
+            const baseline=Math.round(35*(1+.052*(this.st.lv-1)+.035*this.st.rank));
             const max=practice?999999:!this.veteran?base:
                 Math.max(Math.round(base*(boss?1.23:1.36)),baseline*(boss?170:elite?19:10));
             const height=boss?[226,238,256,260][this.region]:(id===12?76:95+(id%4)*11)*(sp.captain?1.47:elite?1.19:1);
-            const f:Foe={id,boss,elite,reserve:!!sp.reserve,mode,x:at,y:this.map.decks[deck].y,
+            const pos=this.chambers?.positions[this.mobs.length];
+            const f:Foe={id,boss,elite,pack:pos?.pack??0,flank:pos?.flank??0,home:at,awake:!pos,cell:pos?.cell??0,lane:pos?.lane??498,reserve:!!sp.reserve,mode,x:at,y:pos?.lane??this.map.decks[deck].y,
                 hp:max,max,height,deck,face:at<this.x?1:-1,cd:boss?1.4:.61+(id%5)*.115,
                 stun:0,flash:0,wind:0,aim:0,move:0,pattern:0,age:id,anim:0,death:0,burn:0,
                 mark:0,launch:0,gait:0,pace:0};
             this.mobs.push(f);
+            if(pos)this.occupants[pos.cell].push(f);
             if(sp.captain)this.captain=f;
-            if (boss)
-                this.boss = f;
+            if (boss&&!this.chambers)this.boss = f;
+        }
+        if(this.chambers){
+            if(!this.dungeon)this.announce('W / S  绕过路障，利用掩体挡住直射攻击');
+            return;
         }
         if(vault)this.announce(powerUse[this.region]);
         else if(!practice&&!this.boss)
@@ -315,7 +494,8 @@ export class Battle {
         if(this.veteran&&!force)n=Math.max(Math.round(n*1.48),Math.round(this.st.hp*(this.boss?.145:.11)));
         if(!force)n=Math.round(n*(1-this.st.gear.resist/100));
         // Marked ground attacks crack shields. An actual dodge still avoids the entire hit.
-        const absorb=force?0:Math.min(this.guard,groundStrike&&!this.training?Math.floor(n*.55):n);
+        const shieldCap=groundStrike&&!this.training?.55:this.chambers&&this.inBossRoom?.80:1;
+        const absorb=force?0:Math.min(this.guard,Math.floor(n*shieldCap));
         this.guard -= absorb;
         n -= absorb;
         this.hp = Math.max(this.training?1:0, this.hp - n);
@@ -324,7 +504,6 @@ export class Battle {
         this.inv = .79;
         this.hurt = .17;
         if(this.channel>=112)this.effect('signature',this.x,this.y-71*this.stature,67,'#ffc6a3',.35,this.channel,-this.face);
-        this.shake = 5;
         this.sfx(force ? 'fall' : n ? 'hurt' : 'block');
         this.text(this.x, this.y - 143*this.stature, n ? '-' + n : '格挡', n ? '#ff9b86' : '#aeeaff', 27);
         if (this.hp <= 0)
@@ -333,7 +512,15 @@ export class Battle {
     hit(m: Foe, mult: number, stun = 0, fire = false) {
         if (!this.active(m)||m.hp <= 0 || this.finished)
             return;
-        if(m.wind>0&&moveOf(m.id)[1]==='guard')mult*=.28;
+        if(this.chambers)this.alert(m);
+        const cast=this.channel>=0&&this.channel<60;
+        if(this.rule===6&&m===this.captain){
+            const facing=(this.x-m.x)*m.face>=0;
+            if(m.wind>0&&cast)mult*=1.65;
+            else if(!cast&&facing)mult*=.55;
+        }else if(m.wind>0&&moveOf(m.id)[1]==='guard')mult*=.28;
+        if(this.rule===2&&m===this.captain&&this.foes.some(f=>f!==m&&f.hp>0&&this.active(f)))mult*=.42;
+        if(this.rule===10&&(this.runeNeeded||this.barrier?.rune&&!this.barrier.rune.got))mult*=.62;
         if(m.mark>0)mult*=1.4;
         if(this.dodgeReward>0&&mult>.5){mult*=2.25;this.dodgeReward=0}
         if(mult>.35){this.combo=this.chainTime>0?this.combo+1:1;this.chainTime=2}
@@ -341,6 +528,8 @@ export class Battle {
         if(kit.includes(0)&&this.combo>=5)mult*=1.15;
         if(kit.includes(8)&&m.hp<m.max*.35)mult*=1.25;
         if(this.channel>=0&&this.channel<60){
+            const i=this.channel%5;
+            mult*=skillScale[i]*(1+Math.max(0,this.rank(i)-1)*.12);
             if(kit.includes(11))mult*=1.16;
             if(resonates(kit,3))mult*=1.12;
         }
@@ -358,7 +547,7 @@ export class Battle {
                 case 11:if(m.burn>0)mult*=legend?1.55:1.30;if(legend&&skill)fire=true;break;
             }
         }
-        const crit=Math.random()<chance,n=Math.round(this.st.atk*mult*(crit?critical:1));
+        const crit=Math.random()<chance,n=Math.max(1,Math.round(this.st.atk*mult*this.output*(crit?critical:1)));
         if(gear.full&&job===2)this.heal(Math.min(m.hp,n)*(legend?.07:.04));
         m.hp = Math.max(this.training?1:0, m.hp - n);
         m.flash = .115;
@@ -389,7 +578,6 @@ export class Battle {
                     h===2||h===7?'crush':h>=6?'stab':'steelHit';
                 this.sfx(contact);
                 if (heavy) this.sfx(crit?'critical':'weight');
-                if (this.cfg.range<300 || crit) this.shake=Math.max(this.shake,crit?4.6:heavy?3:1.65);
             }
             if(this.channel>=0&&this.channel<60)
                 this.effect('signature',m.x,m.y-m.height*.48,heavy?83:57,this.cfg.tint,.37,this.channel,Math.sign(m.x-this.x)||this.face);
@@ -397,14 +585,33 @@ export class Battle {
             if (heavy && this.impact <= 0)
                 this.impact = .045;
         }
-        if (mult > 1.7)
-            this.shake = Math.max(this.shake,4);
         if (m.hp === 0) {
             m.death = .48;
             this.kills++;
             // Summons are never equipment sources, even when spawned by an epic boss.
-            if(!this.training&&(!this.boss||m===this.captain)){
-                const drop=rollGear(this.save,this.st.lv,m===this.captain?(this.epic?'epic':'boss'):m.elite?'elite':'mob');
+            const paid=!this.training&&(!this.epic||m===this.captain);
+            if(paid){
+                const boss=m===this.captain,lv=this.minLevel;
+                const pay=boss?32+lv*2.3:m.elite?14+lv*.83:6+lv*.39;
+                const coins=Math.max(1,Math.round(pay*.82*(this.chambers&&!boss?.34:1)*(this.veteran?1.35:1)));
+                const dropKind=boss?(this.epic?'epic':'boss'):m.elite?'elite':'mob';
+                const loot=materialDrop(m.id,dropKind);
+                this.materials[loot.kind]+=loot.amount;
+                this.materials[4]+=loot.cores;
+                if(!this.chambers||m.elite)this.text(m.x,m.y-62,materials[loot.kind]+' ×'+loot.amount,mineralColors[loot.kind],16);
+                if(loot.cores)this.text(m.x,m.y-86,materials[4]+' ×'+loot.cores,mineralColors[4],16);
+                this.coins+=coins;
+                this.text(m.x,m.y-30,'金币 +'+coins,'#ffcd62',17);
+                this.sfx('coin');
+                if(this.chambers&&!boss){
+                    // Round cumulative XP, so even early patrols with small fractional shares count.
+                    const perFoe=this.rewardUnit*.29/(this.map.spawns.length-1);
+                    const n=this.kills-Number(this.captain?.hp===0);
+                    this.xp+=Math.round(n*perFoe)-Math.round((n-1)*perFoe);
+                }else this.xp+=Math.round(this.rewardUnit*(boss?.24:this.map.arena?.08:.29/Math.max(1,this.map.spawns.length-1)));
+                this.deathRule(m);
+                const starter=boss&&!this.epic&&!this.vault&&this.stage===0&&!this.save.practiceWins[this.save.hero][0];
+                const drop=starter?codeFor(this.save.hero,6,0):rollGear(this.save,this.st.lv,dropKind);
                 if(drop>=0){
                     this.drops.push(drop);
                     const color=tones[quality(drop)];
@@ -414,18 +621,17 @@ export class Battle {
                 }
             }
             if(kit.includes(3))for(let j=0;j<5;j++)this.cool[j]=Math.max(0,this.cool[j]-.6);
-            this.coins += m.boss?80:m.elite?16:6;
-            if(m.elite&&!this.barrier&&!m.boss){
+
+            if(!this.chambers&&m.elite&&!this.barrier&&!m.boss){
                 this.announce(this.warden?'封锁解除  ·  前往下一道关隘':'精英已击败  ·  进入光门');
                 this.sfx('checkpoint');
             }
-            this.xp += m.boss ? 135 : 16;
+
             this.effect('burst', m.x, m.y - m.height / 2, m.boss ? 200 : 75, '#ffe9af', .46);
             this.sparks(m.x, m.y - 55, '#ffd172', 20);
             this.sfx(m.boss?'bossDown':'kill');
-            if (m.boss) {
+            if (m.boss&&!this.chambers) {
                 this.slow = .13;
-                this.stars = 1 + (this.hp >= this.st.hp * .5 ? 1 : 0) + (this.time < 60 ? 1 : 0);
                 this.finish(true);
             }
         }
@@ -436,30 +642,34 @@ export class Battle {
         this.finished = ok ? 1 : -1;
         this.resultDelay = .8;
         if (ok) {
-            this.coins += 35 + this.stars * 12;
-            if(this.veteran)this.coins=Math.round(this.coins*1.35);
-            this.xp += 38 + this.stars * 6;
-            if(this.st.lv>=18)this.xp+=this.epic?1100:this.vault?225:240+this.stage*22;
+            const first=!this.epic&&(this.vault?!this.save.clearedVaults[vaultIndex(this.stage)]:!this.save.practiceWins[this.save.hero][this.stage]);
+            this.xp+=Math.round(this.rewardUnit*((this.epic?.58:this.map.arena&&!this.chambers?.50:.40)+(first?.46:0)));
         }
     }
     near(max: number) {
-        return this.mobs.filter(m => this.active(m)&&m.hp > 0 && Math.hypot(m.x - this.x, (m.y - m.height * .4 - this.y + 65) * .78) < max + (m.boss ? 86 : 0)).sort((a, b) => Math.abs(a.x - this.x) - Math.abs(b.x - this.x));
+        return this.foes.filter(m => this.active(m)&&m.hp > 0 && Math.hypot(m.x - this.x, (m.y - m.height * .4 - this.y + 65) * .78) < max + (m.boss ? 86 : 0)).sort((a, b) => Math.abs(a.x - this.x) - Math.abs(b.x - this.x));
     }
-    shoot(x: number, y: number, angle: number, speed: number, damage: number, color: string, kind: string, r = 10, owner = true, pierce = false) {
-        this.shots.push({ channel:this.channel,x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, damage, r, color, kind, owner, pierce, time: owner ? 1.14 : 3.5, hits: new Set() });
+    shoot(x: number, y: number, angle: number, speed: number, damage: number, color: string, kind: string, r = 10, owner = true, pierce = false, originLane=this.lane, target?:{x:number,lane:number}) {
+        // A floor wave stays on its original line even if the caster moves.
+        const lane=this.chambers&&!owner&&kind==='wave'?originLane:undefined;
+        // A shot's height on screen and its path across the ground are independent.
+        const vx=Math.cos(angle)*speed,targetDepth=target?.lane??originLane;
+        const depthRate=target?(targetDepth-originLane)*Math.abs(vx)/Math.max(1,Math.abs(target.x-x)):0;
+        this.shots.push({channel:this.channel,lane,depth:originLane,depthRate,targetDepth,x,y,vx, vy: Math.sin(angle) * speed, damage, r, color, kind, owner, pierce, time: owner ? 1.14 : 3.5, hits: new Set() });
     }
     fire(kind: string, dmg: number, angle = 0, color = this.cfg.tint, r = 12, pierce = false) {
-        const m = this.near(670)[0], arrow=kind==='arrow'||kind==='ice';
+        const m = this.near(670).find(f=>!this.covered(f)), arrow=kind==='arrow'||kind==='ice';
         if(arrow && m)this.face=Math.sign(m.x-this.x)||this.face;
         const lead=arrow?Math.min(54*this.stature,m?Math.abs(m.x-this.x)*.43:Infinity):15*this.stature;
-        const x = this.x + this.face * lead, y = this.y - (arrow?113:75)*this.stature;
+        const x = this.chamber?this.boundX(this.x+this.face*lead):this.x+this.face*lead, y = this.y - (arrow?113:75)*this.stature;
         const a = m ? Math.atan2(m.y - m.height * .46 - y, m.x - x) : this.face === 1 ? 0 : Math.PI;
-        this.shoot(x, y, a + angle, kind === 'fire' ? 650 : arrow ? 1120 : 895, dmg, color, kind, r, true, pierce);
+        this.shoot(x, y, a + angle, kind === 'fire' ? 650 : arrow ? 1120 : 895, dmg, color, kind, r, true, pierce,this.lane,m);
     }
     normal(manual: boolean) {
         if (this.time<this.castUntil || this.attack > 0 || this.dash > 0 || this.bowLock>this.time)
             return;
-        const cfg = this.cfg, targets = this.near(cfg.range), m = targets[0];
+        const cfg = this.cfg, targets = this.near(cfg.range), m = targets.find(f=>
+            !this.chambers||!this.covered(f)&&(cfg.range>300||Math.abs(f.lane-this.lane)<56));
         if (!m && !manual)
             return;
         if (m)
@@ -487,14 +697,14 @@ export class Battle {
             if(start!==this.poseStart||this.dash>0||this.lastPose!=='attack')return;
             if (bow) this.sfx('loose');
             if (cfg.range > 300)
-                this.fire(bow?'arrow':'orb',bow?(this.save.hero===4?2.08:1.83):1);
+                this.fire(bow?'arrow':'orb',bow?(this.save.hero===4?.94:.82):.55);
             else {
                 const big = chain === 0;
                 const thrust = [6, 8].includes(this.save.hero);
                 this.effect(thrust ? 'thrust' : 'arc', this.x + facing * 17, this.y - 73*this.stature, thrust ? 206 : big ? 144 : 121, cfg.tint, .28, facing, chain === 2 ? -1 : 1);
                 for (const f of this.near(cfg.range + 24))
-                    if ((f.x - this.x) * facing >= -48 || big || f === m)
-                        this.hit(f, big ? 1.45 : 1);
+                    if ((!this.chambers||!this.covered(f)&&Math.abs(f.lane-this.lane)<(big?80:56))&&((f.x-this.x)*facing>=-48||big||f===m))
+                        this.hit(f, big ? .79 : .54);
             }
         });
     }
@@ -502,7 +712,7 @@ export class Battle {
         this.withSource(this.save.hero*5+index,()=>this.castSkill(index));
     }
     private castSkill(index: number) {
-        if(!this.rank(index)){this.announce('尚未习得  ·  营地按 H 学习');return}
+        if(!this.rank(index)){this.announce('尚未习得  ·  在战技研习中学习');return}
         if(this.cool[index]>0||this.finished)return;
         if(this.time<this.castUntil||this.dash>0){
             this.pending=index;this.bufferedUntil=this.time+.52;return;
@@ -555,7 +765,7 @@ export class Battle {
                         const t = this.near(720)[0], px = t ? t.x : ax, py = t ? t.y : this.y;
                         if (i < 4) this.sfx(kind==='meteor'?'flameHit':kind==='blizzard'?'frostHit':'arcHit');
                         this.effect(kind, px + Math.random() * 70 - 35, py, 100, color, .42, Math.random() > .5 ? 1 : -1);
-                        for (const f of this.mobs)
+                        for (const f of this.foes)
                             if (Math.abs(f.x - px) < 170)
                                 this.hit(f, mul, kind === 'blizzard' ? .75 : 0, kind === 'meteor');
                     });
@@ -590,7 +800,6 @@ export class Battle {
                 case 'quake':
                     area(335, 3.7, 1.5);
                     if(echo)this.after(.35,()=>area(296,1.55,.42));
-                    this.shake = 9;
                     break;
                 case 'rage':
                 case 'wind':
@@ -672,7 +881,7 @@ export class Battle {
             const deck=this.map.decks[this.ground];
             this.effect('rush',x,y,160,c,.35,dir);
             const to=this.x+dist*dir;
-            this.x=deck?clamp(to,deck.x+24,deck.x+deck.w-24):clamp(to,38,this.map.length-38);
+            this.x=deck&&!this.chambers?clamp(to,deck.x+24,deck.x+deck.w-24):this.boundX(to);
             this.x=Math.min(this.x,this.forwardLimit);
             this.inv=Math.max(this.inv,.48);
             this.vx=0;
@@ -680,7 +889,7 @@ export class Battle {
         const pull=(f:Foe,to:number,frac=1)=>{
             if(f.boss)return;
             const d=this.map.decks[f.deck];
-            f.x=clamp(f.x+(to-f.x)*frac,d.x+35,d.x+d.w-35);
+            this.moveEnemy(f,clamp(f.x+(to-f.x)*frac,d.x+35,d.x+d.w-35));
             f.move=0;
         };
         const rise=(force:number)=>{
@@ -817,8 +1026,19 @@ export class Battle {
             }
         });
         let dir = Number(!!input.right) - Number(!!input.left);
+        const z=Number(!!input.down)-Number(!!input.up);
+        let shift=0;
+        if(this.chambers){
+            this.strafe+=((this.snare>0?147:249)*z-this.strafe)*(1-Math.exp(-dt*21));
+            const oldLane=this.lane;
+            this.lane=limitLane(this.chamber!.obstacles,this.x,this.lane,this.lane+this.strafe*dt);
+            shift=this.lane-oldLane;
+            this.y+=shift;
+            this.map.decks[0].y=this.lane;
+            if(dir&&z)dir*=.8;
+        }
         if (dir && this.dash <= 0 && this.bowLock<=this.time&&this.time>=this.castUntil&&this.time-this.poseStart>.185)
-            this.face = dir;
+            this.face = Math.sign(dir);
         else if(!dir&&this.training&&this.dash<=0&&this.time>this.poseStart+this.poseDuration&&Math.abs(this.vx)<18){
             const target=this.mobs[0];
             if(target&&Math.abs(target.x-this.x)>18)this.face=Math.sign(target.x-this.x);
@@ -838,10 +1058,11 @@ export class Battle {
             this.effect('puff', this.x, this.y, 52, '#ddf8ff', .28);
         }
         this.buffer -= dt;
-        const speed = this.snare>0?222:this.buff > 0 && !this.rage ? 440 : 346;
+        const speed = this.snare>0?222:this.buff > 0 && !this.rage ? 465 : this.chambers?390:346;
         this.vx += (dir * speed - this.vx) * (1 - Math.exp(-dt * (dir ? 18 : 24)));
         const startX=this.x;
-        this.x = clamp(this.x + (this.dash > 0 ? this.face * 1040 : this.vx) * dt, 38, this.map.length - 38);
+        this.x = this.boundX(this.x + (this.dash > 0 ? this.face * 1040 : this.vx) * dt);
+        if(this.chamber&&startX===this.x)this.vx=0;
         if(this.sealed&&this.region===1&&hasPower(this.save,1)&&this.dash>0&&this.face>0&&this.x>=this.wall-40)this.breakWall();
         this.x=Math.min(this.x,this.forwardLimit);
         if (this.dash > 0 && Math.floor(this.time * 120) % 3 === 0)
@@ -858,7 +1079,7 @@ export class Battle {
                 this.vy = -558;
                 this.jumps = 1;
                 this.inv = Math.max(this.inv, .32);
-                this.hit(foe, 2.25, .65);
+                this.hit(foe, .88, .65);
                 this.effect('puff', this.x, this.y, 50, '#ffef92');
                 this.sfx('stomp');
             }
@@ -902,12 +1123,12 @@ export class Battle {
             }
         }
         this.ground = landed;
-        this.run += (Math.abs(this.vx) / 346 - this.run) * (1 - Math.exp(-dt * 14));
+        this.run += (Math.hypot(this.vx,shift/dt) / 346 - this.run) * (1 - Math.exp(-dt * 14));
         if (this.ground>=0 && this.dash<=0) {
             const before=this.stride;
-            this.stride += (this.x-startX)*this.face*(2*Math.PI)/(battleZoom*this.stature*strideLength);
+            this.stride += (shift?Math.hypot(this.x-startX,shift):(this.x-startX)*this.face)*(2*Math.PI)/(battleZoom*this.stature*strideLength);
             // Foot strikes occur at zero and half phase, even when backpedalling.
-            if (Math.abs(this.x-startX)>dt*40 && (Math.floor(before/Math.PI)!==Math.floor(this.stride/Math.PI) ||
+            if (Math.hypot(this.x-startX,shift)>dt*40 && (Math.floor(before/Math.PI)!==Math.floor(this.stride/Math.PI) ||
                 this.run<.17 && Math.abs(dir)>0)) this.step();
             this.stride=(this.stride+Math.PI*2)%(Math.PI*2);
         }
@@ -924,31 +1145,39 @@ export class Battle {
             this.cam = clamp(this.x - 365, 0, this.map.length - W);
             this.announce(this.safeDeck?'已返回安全平台':'已返回起点');
         }
+        if(this.chambers){
+            this.cam+=(this.cameraTarget()-this.cam)*(1-Math.exp(-dt*7));
+            return;
+        }
         this.camY += (clamp((this.map.arena?254:302) - this.y, 0, 438) - this.camY) * (1 - Math.exp(-dt * 8));
         this.cam += (clamp(this.x - 388, 0, this.map.length - W) - this.cam) * (1 - Math.exp(-dt * 7.5));
     }
-    danger(x: number, r: number, dur: number, kind: string, damage: number,y=498) { this.hazards.push({ channel:this.channel,y,x, r, dur, left: dur, kind, damage }); }
+    danger(x: number, r: number, dur: number, kind: string, damage: number,y=this.chambers?this.lane:498) { this.hazards.push({ channel:this.channel,y,x, r, dur, left: dur, kind, damage }); }
     active(f:Foe) {
-        return !f.reserve && (!this.map.seals.length||this.barrier?.room===f.deck);
+        return (!this.chambers||f.cell===this.room)&&!f.reserve && (!this.map.seals.length||this.barrier?.room===f.deck);
     }
     private muzzle(m:Foe){
         const joint=beastBones(m.id,{time:m.age,phase:.34,action:'skill1'}).release;
         const scale=m.height/160;
         // If the hero has crossed into the sprite, avoid starting a shot behind them.
-        const x=m.x+m.face*Math.min(Math.max(0,-joint.x*scale),Math.abs(this.x-m.x)*.72);
+        let x=m.x+m.face*Math.min(Math.max(0,-joint.x*scale),Math.abs(this.x-m.x)*.72);
+        x=this.enemyEndX(m,x);
         return {x,y:m.y+joint.y*scale};
     }
     private power(m:Foe){
         const basic=14+this.region*5+(m.id%4)*2;
-        return this.training?basic:Math.round(basic*(1.25+this.stage*.018)*(m===this.captain?1.65:m.elite?1.32:1));
+        return this.training?basic:Math.round((14+this.minLevel*1.18+m.id%5)*(m===this.captain?1.62:m.elite?1.27:1));
     }
     private castEnemy(m:Foe) {
-        const [,kind,n,size,delay]=moveOf(m.id), deck=this.map.decks[m.deck], dx=m.face;
+        const [,kind,n,size,delay]=moveOf(m.id), deck=this.chambers?{...this.map.decks[0],y:m.lane}:this.map.decks[m.deck], dx=m.face;
         const damage=this.power(m), co=colors[this.region];
         const limit=(x:number)=>clamp(x,deck.x+32,deck.x+deck.w-32);
         const area=(x:number,r:number,wait:number,k:string)=>this.danger(limit(x),r,wait,k,damage,deck.y);
-        m.cd=(m.elite?.86:1.28)+n*delay*.85+(m.mode==='shoot'?.42:0);
+        m.cd=((m.elite?.86:1.28)+n*delay*.85+(m.mode==='shoot'?.42:0))*
+            (this.chambers&&m.boss&&m.hp<m.max*.48?.72:1);
         m.anim=.36;m.pattern++;
+        if(this.rule===0&&m===this.captain)this.danger(this.x,98,1.28,'slam',damage,deck.y);
+        if(this.rule===18&&m===this.captain)for(let i=1;i<=3;i++)area(m.x+dx*136*i,83,.7+.18*i,'slam');
         this.sfx(m.mode==='shoot'||m.mode==='fly'?'venom':m.mode==='bite'?'bite':'rush');
         const origin=m.x,aim=m.aim;
         for(let j=0;j<n;j++) this.after(j*delay,()=>{
@@ -956,25 +1185,34 @@ export class Battle {
             const y=m.y-m.height*.49;
             if(kind==='salvo'||kind==='fan')m.face=Math.sign(this.x-m.x)||m.face;
             const source=this.muzzle(m),angle=Math.atan2(this.y-62-source.y,this.x-source.x);
-            const fire=(a:number,r=13,speed=292)=>this.shoot(source.x,source.y,a,speed,damage,co,'venom',r,false);
+            const fire=(a:number,r=13,speed=292)=>this.shoot(source.x,source.y,a,speed,damage,co,'venom',r,false,false,m.lane,this);
             if(delay>0)m.anim=.32;
             switch(kind){
                 case 'fan':fire(angle+size*(j-(n-1)/2));break;
                 case 'ring':fire(size+Math.PI*2*j/n+m.pattern*.38,11,187);break;
                 case 'salvo':fire(angle+size*.32*Math.sin(j*2),12,312);if(m.id===65){fire(angle+size);fire(angle-size)}break;
-                case 'lance':this.shoot(source.x,deck.y-72,dx>0?0:Math.PI,636,damage,co,'wave',size,false);break;
-                case 'wave':for(const k of [0,Math.PI])this.shoot(m.x,deck.y-size,k,335,damage,co,'wave',size,false);break;
-                case 'rush':m.aim=j%2?origin:limit(origin+dx*size);m.face=Math.sign(m.aim-m.x)||dx;m.move=.31;break;
-                case 'pounce':m.aim=j?limit(this.x):aim;m.face=Math.sign(m.aim-m.x)||dx;m.move=.46;area(m.aim,size,.5,m.id===12?'pool':'slam');break;
+                case 'lance':this.shoot(source.x,deck.y-72,dx>0?0:Math.PI,636,damage,co,'wave',size,false,false,deck.y);break;
+                case 'wave':for(const k of [0,Math.PI])this.shoot(m.x,deck.y-size,k,335,damage,co,'wave',size,false,false,deck.y);break;
+                case 'rush':
+                    m.aim=this.enemyEndX(m,j%2?origin:limit(origin+dx*size));
+                    m.face=Math.sign(m.aim-m.x)||dx;
+                    m.move=.31;
+                    break;
+                case 'pounce':
+                    m.aim=this.enemyEndX(m,j?limit(this.x):aim);
+                    m.face=Math.sign(m.aim-m.x)||dx;
+                    m.move=.46;
+                    area(m.aim,size,.5,m.id===12?'pool':'slam');
+                    break;
                 case 'mine':area(aim+(j-(n-1)/2)*size*1.85,size,.79,'spike');break;
                 case 'pool':area(this.x,size,.85,'pool');break;
                 case 'trap':area(aim+(j-(n-1)*.5)*dx*size*1.68,size,.68,'root');break;
                 case 'blink':this.effect('burst',m.x,y,80,co);
-                    m.x=limit((j?this.x:aim)+dx*56);m.face=Math.sign(this.x-m.x)||-dx;area(m.x,size,.46,'slam');break;
+                    this.moveEnemy(m,limit((j?this.x:aim)+dx*56));m.face=Math.sign(this.x-m.x)||-dx;area(m.x,size,.46,'slam');break;
                 case 'pulse':area(m.x,size+j*36,.48,'slam');break;
                 case 'drain':case 'echo':case 'guard':{
                     this.effect('signature',m.x,y,size,'#ff7466',.34,this.channel,m.face);
-                    if(Math.hypot(m.x-this.x,y-this.y+63)<size+20){
+                    if((!this.chambers||!this.covered(m)&&Math.abs(m.lane-this.lane)<62)&&Math.hypot(m.x-this.x,y-this.y+63)<size+20){
                         if(kind==='drain'&&this.inv<=0){m.hp=Math.min(m.max,m.hp+damage);this.text(m.x,y-66,'+'+damage,'#9bf9af')}
                         this.hurtHero(damage+4)
                     }break;
@@ -1001,6 +1239,8 @@ export class Battle {
                     this.ambush=0;
                     for(const f of backup){
                         f.reserve=false;
+                        if(this.rule===5)this.danger(f.x,105,1.05,'slam',this.power(f),f.y);
+                        if(this.rule===19)this.danger(f.x,165,1.45,'slam',this.power(f),f.y);
                         this.effect('burst',f.x,f.y-60,88,'#ff9462',.48);
                     }
                 }
@@ -1021,6 +1261,115 @@ export class Battle {
     }
     // Each cycle snapshots the target before showing the danger zone. Every
     // eruption is visible for at least .85 s and resolves at the marked spot.
+    private deathRule(m:Foe){
+        if(m===this.captain)return;
+        const damage=this.power(m),floor=this.chambers?m.lane:this.map.decks[m.deck].y;
+        if(this.rule===1)this.danger(m.x,105,.96,'pool',damage,floor);
+        if(this.rule===7)for(const dir of [-1,1])this.danger(m.x+dir*129,77,1.1,'spike',damage,floor);
+        if(this.rule===14)for(const dir of [-1,1])for(let k=0;k<2;k++)
+            this.danger(m.x+dir*k*181,83,.9+k*.72,'flame',damage,floor);
+    }
+    // Capture each roof once. Unlit towers telegraph their own regional traps.
+    private towers(){
+        for(const lamp of this.district.lights){
+            if(lamp.lit)continue;
+            const roof=this.map.decks[lamp.deck],floor=this.map.decks[lamp.base];
+            if(!roof||!floor)continue;
+            const x=roof.x+roof.w/2;
+            if(this.ground===lamp.deck){
+                lamp.lit=true;
+                const both=this.district.lights.every(l=>l.lit);
+                this.guard=Math.min(this.st.hp,Math.max(0,this.guard)+Math.round(this.st.hp*.08));
+                if(both)this.heal(this.st.hp*.12);
+                this.sfx('checkpoint');this.effect('burst',x,roof.y-52,120,'#70ffde',.59);
+                this.announce(both?'双灯点亮   ·   恢复生命与护盾':'烽灯点亮   ·   机关停转，获得护盾');
+                continue;
+            }
+            if(this.stage===0&&!this.vault||this.x<floor.x||this.x>floor.x+floor.w||Math.abs(this.x-x)>585)continue;
+            if(!this.mobs.some(m=>m.hp&&m.deck===lamp.base&&this.active(m)))continue;
+            if(!lamp.next){lamp.next=this.time+4.4;continue}
+            if(this.time<lamp.next)continue;
+            lamp.next=this.time+(this.veteran?6.6:9.2);
+            const r=this.region%3,damage=Math.round(14+this.minLevel*.86);
+            this.sfx('warning');
+            this.withSource([116,135,146][r],()=>{
+                const warn=(at:number,delay:number,kind:string)=>{
+                    this.danger(clamp(at,floor.x+35,floor.x+floor.w-35),77,delay,kind,damage,floor.y);
+                };
+                if(r===0)warn(this.x,1.34,'root');
+                if(r===1)for(const dir of [-1,1])warn(this.x+dir*124,1.4,'spike');
+                if(r===2){warn(this.x,1.28,'flame');warn(this.x+Math.sign(this.vx)*155,1.97,'flame')}
+            });
+        }
+    }
+    private repair=0;
+    private repairArmor(dt:number){
+        const m=this.captain;
+        if(!m||!m.hp||m.hp===m.max||!this.active(m)||this.finished)return;
+        const rate=recovery(this.st.gear.pen,this.armor);
+        if(!rate)return;
+        this.repair+=dt;
+        if(this.repair<5)return;
+        this.repair-=5;
+        const amount=Math.min(m.max-m.hp,Math.round(m.max*rate/100));
+        m.hp+=amount;
+        this.text(m.x,m.y-m.height-55,'护甲再生 +'+amount,'#7ffcd6',20);
+    }
+    private cycle=0;
+    private nextPattern=0;
+    private specials(){
+        const id=this.rule,m=this.captain;
+        if(id<0||!m||m.hp<=0||!m.awake||this.finished)return;
+        const rune=this.barrier?.rune;
+        const seal=(id===3||id===17)&&rune&&!rune.got;
+        // Center each pattern on the visible combat zone, including at the ends of long rooms.
+        const deck=this.chambers?{x:clamp(this.x-640,0,this.map.length-1280),w:1280,y:this.lane}:
+            this.map.decks[seal?this.barrier!.room:m.deck];
+        if(!seal&&(!this.active(m)||id===3||id===17))return;
+        if(this.x<deck.x||this.x>deck.x+deck.w||this.time<this.nextPattern)return;
+        if(id===21&&m.hp>m.max*.5)return;
+        if(![3,4,8,9,11,12,13,15,16,17,20,21,22,23,24,25,26,27,28,29,30].includes(id))return;
+        if(!this.nextPattern){this.nextPattern=this.time+1.4;return}
+        const target=this.x,mid=deck.x+deck.w*.5,ground=deck.y,damage=this.power(m),side=this.cycle++%2?1:-1;
+        this.nextPattern=this.time+(this.veteran?4.2:5.5);
+        this.sfx('warning');this.text(this.x,this.y-166,encounters[id][0],'#ffc473',19);
+        this.withSource(m.id+100,()=>{
+            const mark=(x:number,delay:number,r=88,kind='slam',floor=ground)=>{
+                this.danger(clamp(x,deck.x+35,deck.x+deck.w-35),r,delay,kind,damage,floor);
+            };
+            const wave=(dir:number,high=0)=>{
+                this.shoot(mid-dir*(deck.w/2-8),ground-28-high,dir===1?0:Math.PI,326,damage,'#ff9960','wave',23,false);
+            };
+            const pursue=(n:number,kind:string)=>{
+                for(let k=0;k<n;k++)this.after(.55*k,()=>{
+                    if(m.hp>0&&this.active(m))mark(this.x,.95,k===n-1?136:71,kind)
+                });
+            };
+            switch(id){
+                case 3:mark(target,1.1,96,'root');break;
+                case 4:wave(-1);wave(1);break;
+                case 8:mark(target,.9,73,'spike');mark(mid*2-target,1.34,116,'spike');break;
+                case 9:for(let x=deck.x+92;x<deck.x+deck.w;x+=190)mark(x,1.35,103,'pool');break;
+                case 11:for(let k=0;k<6;k++)mark(deck.x+82+165*k,1+k*.23,88);break;
+                case 12:pursue(3,'spike');break;
+                case 13:for(const dir of [-1,1])for(let k=0;k<4;k++)mark(mid+dir*(559-k*153),1+k*.25,88,'spike');break;
+                case 15:wave(side);this.after(1.26,()=>{if(m.hp)wave(-side,119)});break;
+                case 16:for(let k=1;k<=3;k++)for(const dir of [-1,1])mark(m.x+dir*k*172,.59+.42*k,82);break;
+                case 17:mark(rune!.x,1.15,93,'flame',rune!.y+55);break;
+                case 20:if(side<0)pursue(4,'flame');else for(let k=-3;k<=3;k++)this.shoot(m.x,m.y-139,Math.PI*.5+k*.46,268,damage,'#ff8844','venom',16,false);break;
+                case 21:mark(target,1.05,105,'pool');mark(target,2.6,145,'web');break;
+                case 22:for(const dir of [-1,1])for(let k=0;k<3;k++)mark(target+dir*(238-k*108),.85+k*.28,74,'root');break;
+                case 23:mark(target+clamp(this.vx*.68,-230,230),1,117,'pool');break;
+                case 24:mark(target,.88);mark(target,1.52);for(const dir of [-1,1])mark(target+dir*188,2.2,119);break;
+                case 25:wave(side);this.after(1.88,()=>{if(m.hp)wave(-side)});break;
+                case 26:for(let k=-3;k<=3;k++)mark(mid+k*154,.95+Math.abs(k)*.34,71,'spike');break;
+                case 27:wave(side,117);mark(target,1.1,92,'spike');break;
+                case 28:for(let k=0;k<5;k++)mark(deck.x+deck.w*(k+.5)/5,1+.36*k,105,'flame');break;
+                case 29:mark(target,.92,124,'flame');mark(target,2.12,163,'flame');break;
+                case 30:for(const dir of [-1,1])mark(target+dir*218,.92,110,'root');mark(target,1.92,134,'flame');break;
+            }
+        });
+    }
     private terrain(){
         const d=this.dangerZone;
         if(!d||this.time<this.terrainAt||this.x<d.x||this.x>d.x+d.w||this.y>d.y+10)return;
@@ -1074,7 +1423,7 @@ export class Battle {
             }else{
                 for(let j=0;j<=phase;j++)this.after(.65*j,()=>{
                     this.danger(this.x,122,1.05,'slam',damage);
-                    this.shoot(j%2?1280:0,475,j%2?Math.PI:0,445,damage,'#ff9368','wave',25,false);
+                    this.shoot((this.chambers?clamp(this.x-640,0,this.map.length-1280):0)+(j%2?1280:0),this.chambers?this.lane-23:475,j%2?Math.PI:0,445,damage,'#ff9368','wave',25,false);
                 });
             }
         }
@@ -1086,7 +1435,7 @@ export class Battle {
             if (t === 0) {
                 const n = (m.id === 66 || m.id === 69) ? 5 : 3, source=this.muzzle(m);
                 for (let i = 0; i < n; i++)
-                    this.shoot(source.x, source.y, Math.atan2(this.y - 68 - source.y, this.x-source.x) + (i - (n - 1) / 2) * .24, 275 + this.region * 37, dmg - 7, colors[this.region], 'venom', 16, false);
+                    this.shoot(source.x, source.y, Math.atan2(this.y - 68 - source.y, this.x-source.x) + (i - (n - 1) / 2) * .24, 275 + this.region * 37, dmg - 7, colors[this.region], 'venom', 16, false,false,m.lane,this);
             }
             else if (t === 1) {
                 const kind = ['web', 'spike', 'flame', 'spike'][this.region];
@@ -1106,27 +1455,27 @@ export class Battle {
                     this.after(.52, () => this.danger(this.x, 76, .86, kind, dmg));
             }
             else {
-                const dest = clamp(aim, 125, 1155);
+                const dest = this.enemyEndX(m,clamp(aim,125,this.map.length-125));
                 this.danger(dest, 164, .96, 'slam', dmg + 10);
                 this.after(.74, () => { m.aim = dest; m.face=Math.sign(dest-m.x)||m.face; m.move = .225; });
                 if (m.id === 69)
                     this.after(1.42, () => this.danger(this.x, 140, .92, 'slam', dmg + 12));
                 if (m.id !== 66)
                     this.after(.99, () => { for (const dir of [1, -1])
-                        this.shoot(m.x, 464, dir > 0 ? 0 : Math.PI, 365, dmg, '#ff9368', 'wave', 23, false); });
+                        this.shoot(m.x, this.chambers?this.lane-34:464, dir > 0 ? 0 : Math.PI, 365, dmg, '#ff9368', 'wave', 23, false); });
             }
             if (enraged && m.id === 66 && this.mobs.filter(f => !f.boss && f.hp > 0).length < 2)
                 this.mobs.push({ ...m, id: 12, boss: false, height: 68, mode: 'leap', hp: 165, max: 165, cd: .55, anim: 0, move: 0, burn: 0 });
         }
         if (m.move > 0) {
-            m.x += (m.aim - m.x) * Math.min(1, dt / m.move);
+            this.moveEnemy(m,m.x+(m.aim-m.x)*Math.min(1,dt/m.move));
             m.move -= dt;
-            m.y = 498 - 96 * Math.sin(Math.PI * clamp(m.move / .225, 0, 1));
+            m.y = (this.chambers?m.lane:498) - 96 * Math.sin(Math.PI * clamp(m.move / .225, 0, 1));
         }
         else {
-            m.y = 498;
+            m.y = this.chambers?m.lane:498;
             if (Math.abs(dx) > 265) {
-                m.x += Math.sign(dx) * dt * (enraged ? 113 : 78);
+                this.moveEnemy(m,m.x+Math.sign(dx)*dt*(enraged?113:78));
                 this.enemyStep(m,dt);
             }
         }
@@ -1142,9 +1491,21 @@ export class Battle {
             m.death -= dt;
             return;
         }
+        if(!m.awake){
+            if(Math.abs(this.x-m.home)<(m.boss?800:610))this.alert(m);
+            else {
+                m.age+=dt;
+                const phase=m.age*.84+m.home*.01;
+                this.moveEnemy(m,m.home+Math.sin(phase)*36);
+                m.face=Math.cos(phase)<0?-1:1;
+                m.pace=.25;m.gait+=dt*.32;
+                m.y=m.lane-(m.mode==='fly'?87+Math.sin(phase*3)*19:0);
+                return;
+            }
+        }
         m.age += dt; m.mark-=dt;
         m.launch=Math.max(0,m.launch-dt);
-        if(!m.boss&&m.launch>0)m.y=this.map.decks[m.deck].y-141*Math.sin(m.launch/.63*Math.PI);
+        if(!m.boss&&m.launch>0)m.y=(this.chambers?m.lane:this.map.decks[m.deck].y)-141*Math.sin(m.launch/.63*Math.PI);
         m.pace*=Math.exp(-dt*12);
         m.cd -= dt;
         m.flash -= dt;
@@ -1157,8 +1518,26 @@ export class Battle {
                 this.hit(m, .21);
         }
         if(m.stun>0)m.wind=0;
-        if(m.stun>0||(!m.boss&&Math.abs(m.x-this.x)>790&&!this.barrier)||m.hp<=0)
+        if(m.stun>0||(!this.chambers&&!m.boss&&Math.abs(m.x-this.x)>790&&!this.barrier)||m.hp<=0)
             return;
+        if(this.chamber&&m.move<=0&&m.wind<=0){
+            const walls=this.chamber.obstacles;
+            const block=firstWall(walls,m.x,m.lane,this.x,this.lane);
+            const turn=block&&detour(block,m.x,m.lane,this.x,this.lane);
+            const offset=m.boss?0:m.flank*(Math.abs(this.x-m.x)>reach(m.id)+54?89:37);
+            const step=(m.elite?131:102)*dt;
+            const lane=turn?turn.y:this.lane+offset;
+            const old=m.lane;
+            if(m.anim<=0)m.lane=limitLane(walls,m.x,old,old+clamp(lane-old,-step,step));
+            if(Math.abs(m.lane-old)>.12){m.pace=.72;m.gait+=Math.abs(m.lane-old)/150}
+            if(turn){
+                const before=m.x;
+                this.moveEnemy(m,m.x+clamp(turn.x-m.x,-step,step));
+                m.y=m.lane-(m.mode==='fly'?100+Math.sin(m.age*3)*32:0);
+                if(m.x!==before){m.face=Math.sign(m.x-before);m.gait+=Math.abs(m.x-before)/155;m.pace=1}
+                return;
+            }
+        }
         if (m.boss&&m.id>=66) {
             const old=m.x;this.bossAI(m, dt);
             if(Math.abs(m.x-old)>.01){m.gait+=Math.abs(m.x-old)/155;m.pace=1}
@@ -1166,16 +1545,16 @@ export class Battle {
         }
         const d = this.map.decks[m.deck], dx = this.x - m.x, dist = Math.abs(dx), fly = m.mode === 'fly', shoot = m.mode === 'shoot' || fly;
         const strength=this.power(m);
-        m.y = d.y - (fly ? 100 + Math.sin(m.age * 3) * 32 : 0);
+        m.y = (this.chambers?m.lane:d.y) - (fly ? 100 + Math.sin(m.age * 3) * 32 : 0);
         if (m.move > 0) {
-            m.x += (m.aim - m.x) * Math.min(1, dt / m.move);
+            this.moveEnemy(m,m.x+(m.aim-m.x)*Math.min(1,dt/m.move));
             m.move -= dt;
             if(m.move>0&&Math.floor((m.move+dt)*16)!==Math.floor(m.move*16))
                 this.effect('slipstream',m.x,m.y-m.height*.45,m.height*.42,colors[this.region],.19,this.channel,m.face);
             if(m.move<=0 && m.mode==='leap' && dist<440) this.sfx('pounce');
             if (m.mode === 'leap')
                 m.y -= 92 * Math.sin(Math.PI * clamp(m.move / .46, 0, 1));
-            if (Math.abs(m.x - this.x) < 68 && Math.abs(this.y - m.y) < 88)
+            if ((!this.chambers||Math.abs(m.lane-this.lane)<56&&!this.covered(m))&&Math.abs(m.x - this.x) < 68 && Math.abs(this.y - m.y) < 88)
                 this.hurtHero(strength);
         }
         else if (m.wind > 0) {
@@ -1187,13 +1566,13 @@ export class Battle {
         else {
 
             const range=reach(m.id);
-            if (dist < range && m.cd <= 0) {
+            if (dist < range && m.cd <= 0&&(!this.chambers||shoot||Math.abs(m.lane-this.lane)<51)) {
                 m.wind=windTime(m.id);
                 m.aim = clamp(this.x + m.face * 24, d.x + 34, d.x + d.w - 34);
             }
-            else if (dist > range * .64) {
+            else if (dist > range * (this.chambers?.56+.10*m.flank:.64)) {
                 const before=m.x;
-                m.x = clamp(m.x + Math.sign(dx) * dt * (83 + (m.id % 5) * 13) * (m.elite?1.3:1), d.x + 34, d.x + d.w - 34);
+                this.moveEnemy(m,clamp(m.x+Math.sign(dx)*dt*(83+(m.id%5)*13)*(m.elite?1.3:1),d.x+34,d.x+d.w-34));
                 if(m.x!==before){
                     m.gait+=Math.abs(m.x-before)/(m.height*.75);
                     m.pace=Math.min(1,m.pace+dt*32);this.enemyStep(m,dt);
@@ -1204,6 +1583,8 @@ export class Battle {
     tick(dt: number, input: Input) {
         // Hit emphasis briefly slows combat only. Jump and platform physics keep real time.
         const real = dt;
+        if(!this.finished)this.elapsed+=dt;
+        this.potionTime=Math.max(0,this.potionTime-dt);
         if (this.impact > 0) {
             this.impact -= real;
             dt *= .29;
@@ -1213,7 +1594,6 @@ export class Battle {
             dt *= .28;
         }
         this.time += dt;
-        this.shake = Math.max(0, this.shake - dt * 35);
         this.labelTime -= dt;
         this.fx = this.fx.filter(f => (f.life -= dt) > 0);
         if (this.finished) {
@@ -1240,19 +1620,32 @@ export class Battle {
         due.forEach(e => e.run());
         this.physics(real, input);
         if (this.finished)return;
+        if(this.chambers)this.roomStep(input);
+        if(this.finished)return;
         this.doors();
+        this.towers();
         this.terrain();
+        this.specials();
+        this.repairArmor(dt);
         if (input.atk || this.save.auto)
             this.normal(!!input.atk);
-        this.mobs.forEach(m => this.withSource(m.id+100,()=>this.ai(m, dt)));
+        this.foes.forEach(m => this.withSource(m.id+100,()=>this.ai(m, dt)));
         for (const s of this.shots) {
             s.time -= dt;
+            const depth=s.depth+Math.sign(s.depthRate)*Math.min(Math.abs(s.targetDepth-s.depth),Math.abs(s.depthRate)*dt);
+            if(this.chamber&&firstWall(this.chamber.obstacles,s.x,s.depth,s.x+s.vx*dt,depth)){
+                this.effect('puff',s.x,s.y,30,s.color,.16);
+                s.time=0;
+                continue;
+            }
+            s.depth=depth;
             s.x += s.vx * dt;
             s.y += s.vy * dt;
             if (s.owner) {
-                for (const m of this.mobs) {
+                for (const m of this.foes) {
                     if (!this.active(m)||!m.hp || s.hits.has(m) || Math.abs(m.x - s.x) > s.r + (m.boss ? 85 : 35) || s.y < m.y - m.height - s.r || s.y > m.y + s.r)
                         continue;
+                    if(this.chamber&&firstWall(this.chamber.obstacles,s.x,s.depth,m.x,m.lane))continue;
                     s.hits.add(m);
                     if(s.kind==='dawn')this.heal(this.st.hp*.055);
                     this.withSource(s.channel,()=>{
@@ -1263,7 +1656,7 @@ export class Battle {
                         });
                         if (s.kind === 'fire') {
                             this.effect('burst', s.x, s.y, 156, s.color);
-                            this.mobs.forEach(f => { if (f !== m && Math.abs(f.x - s.x) < 156)
+                            this.foes.forEach(f => { if (f !== m && Math.abs(f.x - s.x) < 156)
                                 this.hit(f, 2, 0, true); });
                         }
                     });
@@ -1273,7 +1666,8 @@ export class Battle {
                     }
                 }
             }
-            else if (Math.abs(s.x - this.x) < s.r + 22 && s.y > this.y - 121 - s.r && s.y < this.y + s.r) {
+            else if ((s.lane===undefined||Math.abs(s.lane-this.lane)<54)&&Math.abs(s.x - this.x) < s.r + 22 && s.y > this.y - 121 - s.r && s.y < this.y + s.r) {
+                if(this.chamber&&firstWall(this.chamber.obstacles,s.x,s.depth,this.x,this.lane))continue;
                 if(this.reflect>0){this.withSource(38,()=>this.fire('blade',3.8,0,'#ffc58b',25,true));this.sfx('block')}
                 else this.withSource(s.channel,()=>this.hurtHero(s.damage));
                 s.time = 0;
@@ -1283,11 +1677,10 @@ export class Battle {
         for (const h of this.hazards) {
             h.left -= dt;
             if (h.left <= 0) {
-                this.shake = 7;
                 if(h.channel>=112)this.effect('landmark',h.x,h.y,h.r,'#ffaa69',.55,h.channel,1,h.kind);
                 else this.effect(h.kind === 'web' ? 'web' : 'eruption', h.x, h.y, h.r, h.kind === 'spike' ? '#cdaaff' : h.kind === 'web' ? '#efffff' : '#ff7952', .5);
                 this.sfx('boom');
-                if(Math.abs(h.x-this.x)<h.r && this.y>h.y-(['slam','pool','root'].includes(h.kind)?101:232)&&this.y<h.y+151){
+                if((!this.chambers||Math.abs(this.lane-h.y)<Math.min(71,h.r*.5+12))&&Math.abs(h.x-this.x)<h.r && this.y>h.y-(['slam','pool','root'].includes(h.kind)?101:232)&&this.y<h.y+151){
                     if(this.inv<=0&&['pool','web','root'].includes(h.kind))this.snare=1.6;
                     this.withSource(h.channel,()=>this.hurtHero(h.damage,false,true));
                 }
@@ -1322,14 +1715,6 @@ export class Battle {
             if(l.type==='rune'){
                 this.sfx('checkpoint');this.effect('burst',l.x,l.y,98,'#8fffe3',.53);
                 if(this.mobs.some(m=>m.hp>0&&this.active(m)))this.announce('符印点亮  ·  击败剩余守卫');
-            }else if (l.type === 'coin') {
-                this.coins += 2;
-                this.sfx('coin');
-            }
-            else if (l.type === 'star') {
-                this.stars++;
-                this.text(l.x, l.y, '星辉 ' + this.stars + '/3', '#ffdc77');
-                this.sfx('star');
             }
             else {
                 this.heal(this.st.hp * .18);

@@ -1,6 +1,7 @@
 // Test interaction and progression with the same Game API as the desktop and offline clients.
 const ts=require('typescript'),fs=require('fs'),assert=require('assert/strict')
 require.extensions['.ts']=function(m,fn){m._compile(ts.transpileModule(fs.readFileSync(fn,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,fn)}
+const {skillScale}=require('../assets/scripts/Dungeons.ts')
 const {Game}=require('../assets/scripts/Game.ts')
 const {Battle}=require('../assets/scripts/Battle.ts')
 const {fresh,stats,needed,range,course,vaultCourse,hasVault,captains,migrate}=require('../assets/scripts/Content.ts')
@@ -65,11 +66,11 @@ for(let i=0;i<22;i++)for(const vault of hasVault(i)?[false,true]:[false]){
  assert(!map.spawns.some(m=>[66,67,68].includes(m.id)))
  assert(new Set(map.spawns.map(m=>m.id)).size<=4)
  if(!vault)assert.equal(caps[0].id,captains[i])
- const b=new Battle(actor(2,20),i,noop,0,vault)
+ const b=new Battle(actor(2,60),i,noop,0,vault)
  b.finish(true);assert(!b.finished&&!b.ready)
  b.captain.reserve=false
  if(b.map.seals.length)b.room=b.map.seals.length-1
- b.hit(b.captain,10000)
+ b.hit(b.captain,100000)
  assert.equal(b.drops.length,1);assert.equal(b.captain.hp,0)
 }
 assert.equal(leaders.size,31)
@@ -103,12 +104,12 @@ for(const j of advanced)for(const q of [3,4]){
   case 1:b.skill(0);assert(b.guard>=Math.round(original*(leg?.14:.08)));break
   case 2:b.hit(m,1);assert(b.hp>start);break
   case 3:Math.random=()=>.4;b.withSource(15,()=>b.hit(m,1));Math.random=()=>.99
-    assert.equal(dmg(),Math.round(a*(leg?2.25:1.65)));break
+    assert.equal(dmg(),Math.round(a*skillScale[0]*1.24*(leg?2.25:1.65)));break
   case 5:b.withSource(25,()=>b.hit(m,1));assert.equal(m.stun,leg?1:.7);break
   case 7:b.guard=30;b.hit(m,1);assert.equal(dmg(),Math.round(a*(leg?1.55:1.35)));break
   case 8:b.combo=2;b.chainTime=1;b.hit(m,1);assert.equal(dmg(),Math.round(a*(leg?1.48:1.28)));break
   case 10:b.skill(0);assert(b.hp>=start+Math.round(original*(leg?.09:.05)));break
-  case 11:m.burn=.5;b.withSource(55,()=>b.hit(m,1));assert.equal(dmg(),Math.round(a*(leg?1.55:1.30)));if(leg)assert.equal(m.burn,2);break
+  case 11:m.burn=.5;b.withSource(55,()=>b.hit(m,1));assert.equal(dmg(),Math.round(a*skillScale[0]*1.24*(leg?1.55:1.30)));if(leg)assert.equal(m.burn,2);break
  }
  assert(equip(s,id,50));assert.equal(stats(s).gear.full,0)
  const other=codeFor(j,5,leg?3:4);receive(s.gear,other);equip(s,other,50);assert.equal(stats(s).gear.full,0)
@@ -133,7 +134,7 @@ for(let i=0;i<3;i++){
  const b=g.battle;assert.equal(b.boss.id,66+i);assert(b.epic)
  b.hit(b.boss,1e6);assert.equal(b.drops.length,1);assert(quality(b.drops[0])>=3)
  g.collect();const gold=g.save.gold;g.collect();assert.equal(g.save.gold,gold);assert.equal(g.save.gear.wins[i],1)
- assert.equal(g.save.stage,0);assert(g.save.completed.every(v=>!v));assert.equal(g.save.stars.reduce((a,b)=>a+b),0)
+ assert.equal(g.save.stage,0);assert(g.save.completed.every(v=>!v));assert(!('stars' in g.save))
  tap('KeyU');assert.equal(g.inspected,b.drops[0]);tap('Escape');tap('Enter');assert(g.battle.epic)
  g.battle.finish(false);g.collect();assert.equal(g.save.gear.wins[i],1)
  tap('Escape');assert.equal(g.screen,'epics');tap('Escape')

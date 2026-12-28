@@ -1,6 +1,10 @@
-import {newGear,readGear,gearPower,maxLevel} from './Gear';
+import {roomMap} from './Rooms';
+import {entryLevel,baseCD,rankLimit,skillBudget,ladder,parentGate} from './Dungeons';
+import {newGear,readGear,gearPower,migrateEnhancement,enhancement,materialDrop,maxLevel} from './Gear';
 export const W = 1280, H = 720;
-export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'rig0', 'rig1', 'rig2', 'town', 'roads', 'gates', 'residents','equipment','artifact','legend','armory'];
+export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'rig0', 'rig1', 'rig2', 'town', 'roads', 'gates', 'residents','equipment','artifact','legend','armory','landmarks','grove','quarry','forge','hive','barricades',
+    'rookery','cistern','citadel','crypt','footings','flagstones','bluestone','ironstone','moonstone',
+    'rangerTowers','mineTowers','ironTowers'];
 export const regions = ['幽影森林', '水晶矿脉', '熔核深渊', '遗落巢穴'];
 export const colors = ['#88ffd2', '#c1b1ff', '#ffa36f', '#f2c67e'];
 export const titles = [
@@ -35,37 +39,39 @@ function job(name: string, kind: string, hp: number, atk: number, range: number,
     return { name, kind, hp, atk, range, interval, tint, skills: [q, e] };
 }
 export const heroes = [
-    job('剑士', '近战 · 均衡', 360, 35, 158, .45, '#ba95ff', ['月弧斩', 0, 3.2, 'cut', '挥出一道穿透剑气'], ['守御反击', 1, 7, 'guard', '震晕近敌，获得护盾']),
-    job('圣战士', '近战 · 守护', 385, 36, 164, .51, '#ffe396', ['圣光裁决', 5, 3.8, 'holy', '召唤圣光，打击并回血'], ['天羽庇护', 6, 8, 'ward', '恢复生命，短暂无敌']),
-    job('狂战士', '近战 · 吸血', 365, 44, 167, .57, '#ff7853', ['裂地重劈', 10, 3.5, 'quake', '裂地猛击，震晕近敌'], ['血怒', 11, 8, 'rage', '攻速提升，攻击吸血']),
-    job('晶剑士', '近战 · 魔剑', 335, 36, 174, .49, '#b38aff', ['晶棱散射', 15, 3.1, 'crystal', '扇形射出五枚碎晶'], ['星芒剑阵', 16, 7.2, 'storm', '召唤持续追击的剑阵']),
-    job('弓箭手', '远程 · 速射', 278, 28, 530, .56, '#b5f4a4', ['连珠箭', 20, 3.1, 'volley', '向目标快速连射五箭'], ['疾风步', 21, 7, 'wind', '加速移动并提升攻速']),
-    job('寒冰射手', '远程 · 控制', 288, 36, 545, .64, '#87e6ff', ['霜冻箭', 25, 3.4, 'ice', '冰箭穿透并冻结敌人'], ['凛冬风暴', 26, 7, 'blizzard', '降下持续减速的冰雨']),
-    job('长枪兵', '近战 · 突刺', 340, 38, 203, .5, '#c9afff', ['破阵枪', 30, 3.1, 'pierce', '贯穿前方的敌人'], ['回旋枪舞', 31, 6.2, 'spin', '连续横扫身边敌人']),
-    job('龙骑士', '近战 · 重甲', 422, 42, 177, .6, '#ffb16b', ['龙息', 35, 3.7, 'breath', '扇形喷出灼热龙焰'], ['玄甲冲击', 36, 7, 'guard', '爆发重击并获得护盾']),
-    job('枪姬', '近战 · 连击', 315, 32, 199, .39, '#f7dbff', ['银棘乱舞', 40, 3.4, 'flurry', '锁定敌人连续刺击'], ['流星贯日', 41, 6, 'lance', '蓄力长枪横贯战场']),
-    job('魔法师', '远程 · 奥术', 265, 40, 477, .57, '#cfa1ff', ['连锁闪电', 45, 3.5, 'bolt', '落雷打击多个目标'], ['奥术结界', 46, 7, 'nova', '冲击全场并吸收伤害']),
-    job('神官', '远程 · 治疗', 296, 33, 463, .5, '#ffe9a4', ['日耀', 50, 3.4, 'holy', '降下圣光并恢复生命'], ['祈愿之翼', 51, 7.5, 'heal', '大幅治疗并召唤圣盾']),
-    job('火焰女巫', '远程 · 爆发', 255, 42, 490, .56, '#ff8378', ['爆裂火球', 55, 3.1, 'fire', '火球爆炸并点燃目标'], ['陨火天降', 56, 7, 'meteor', '陨石轰炸整片区域'])
+    job('剑士', '近战 · 均衡', 360, 35, 158, .45, '#ba95ff', ['月弧斩', 0, baseCD[0], 'cut', '挥出一道穿透剑气'], ['守御反击', 1, baseCD[1], 'guard', '震晕近敌，获得护盾']),
+    job('圣战士', '近战 · 守护', 385, 36, 164, .51, '#ffe396', ['圣光裁决', 5, baseCD[0], 'holy', '召唤圣光，打击并回血'], ['天羽庇护', 6, baseCD[1], 'ward', '恢复生命，短暂无敌']),
+    job('狂战士', '近战 · 吸血', 365, 44, 167, .57, '#ff7853', ['裂地重劈', 10, baseCD[0], 'quake', '裂地猛击，震晕近敌'], ['血怒', 11, baseCD[1], 'rage', '攻速提升，攻击吸血']),
+    job('晶剑士', '近战 · 魔剑', 335, 36, 174, .49, '#b38aff', ['晶棱散射', 15, baseCD[0], 'crystal', '扇形射出五枚碎晶'], ['星芒剑阵', 16, baseCD[1], 'storm', '召唤持续追击的剑阵']),
+    job('弓箭手', '远程 · 速射', 278, 28, 530, .56, '#b5f4a4', ['连珠箭', 20, baseCD[0], 'volley', '向目标快速连射五箭'], ['疾风步', 21, baseCD[1], 'wind', '加速移动并提升攻速']),
+    job('寒冰射手', '远程 · 控制', 288, 36, 545, .64, '#87e6ff', ['霜冻箭', 25, baseCD[0], 'ice', '冰箭穿透并冻结敌人'], ['凛冬风暴', 26, baseCD[1], 'blizzard', '降下持续减速的冰雨']),
+    job('长枪兵', '近战 · 突刺', 340, 38, 203, .5, '#c9afff', ['破阵枪', 30, baseCD[0], 'pierce', '贯穿前方的敌人'], ['回旋枪舞', 31, baseCD[1], 'spin', '连续横扫身边敌人']),
+    job('龙骑士', '近战 · 重甲', 422, 42, 177, .6, '#ffb16b', ['龙息', 35, baseCD[0], 'breath', '扇形喷出灼热龙焰'], ['玄甲冲击', 36, baseCD[1], 'guard', '爆发重击并获得护盾']),
+    job('枪姬', '近战 · 连击', 315, 32, 199, .39, '#f7dbff', ['银棘乱舞', 40, baseCD[0], 'flurry', '锁定敌人连续刺击'], ['流星贯日', 41, baseCD[1], 'lance', '蓄力长枪横贯战场']),
+    job('魔法师', '远程 · 奥术', 265, 40, 477, .57, '#cfa1ff', ['连锁闪电', 45, baseCD[0], 'bolt', '落雷打击多个目标'], ['奥术结界', 46, baseCD[1], 'nova', '冲击全场并吸收伤害']),
+    job('神官', '远程 · 治疗', 296, 33, 463, .5, '#ffe9a4', ['日耀', 50, baseCD[0], 'holy', '降下圣光并恢复生命'], ['祈愿之翼', 51, baseCD[1], 'heal', '大幅治疗并召唤圣盾']),
+    job('火焰女巫', '远程 · 爆发', 255, 42, 490, .56, '#ff8378', ['爆裂火球', 55, baseCD[0], 'fire', '火球爆炸并点燃目标'], ['陨火天降', 56, baseCD[1], 'meteor', '陨石轰炸整片区域'])
 ];
 // Additional techniques in key order. The final field describes the actual combat effect.
 export const techniques: Skill[][] = [
- [['挑空斩',2,4,'lift','挑飞近敌，可接空中普攻'],['掠影步',3,6,'blink','闪身穿过近敌，留下回斩'],['千刃圆舞',4,12,'waltz','沿身侧交替斩击七次']],
- [['圣盾投掷',7,4,'disc','光盾飞出折返，两段贯穿'],['净罪环',8,7,'cleanse','净化减速，震退并治疗'],['天穹审判',9,14,'judge','三重圣柱，终击附加失血伤害']],
- [['血镰',12,4,'scythe','拉近敌人，挥镰吸血'],['断头台',13,7,'execute','斩杀残血目标，击杀刷新'],['赤狱崩裂',14,12,'rupture','引爆五段向前延伸的地火']],
- [['镜刃',17,4,'mirror','穿透晶刃并在原地留下碎晶'],['棱光牢笼',18,7,'prison','向中心聚怪并冻结'],['辰星坠落',19,13,'starfall','晶刺从四方向目标汇聚']],
- [['后跃射',22,4,'retreat','后跳拉开距离，连射三箭'],['猎人印记',23,6,'mark','标记目标，四秒内增伤'],['暴雨箭幕',24,12,'hail','向目标区域倾泻十二支箭']],
- [['裂冰矢',27,4,'shatter','命中冻结的敌人追加冰爆'],['镜湖',28,8,'lake','脚下生成持续冻结的冰阵'],['极光贯穿',29,13,'aurora','贯穿前方并引发连锁冰刺']],
- [['登龙枪',32,4,'vault','腾空挑枪，刷新一次跳跃'],['缚阵',33,6,'hook','将前方敌人钩回并定身'],['百骑破军',34,12,'cavalry','六道枪芒逐次贯穿前方']],
- [['碎甲重踏',37,5,'break','震地并让周围目标易伤'],['鳞返',38,8,'reflect','格挡来袭弹体并反射'],['炎龙俯冲',39,13,'dragon','突进并在落点引发龙炎']],
- [['穿花',42,4,'petal','闪身突刺，命中恢复生命'],['飞燕回锋',43,6,'swallow','挑起近敌后再向下刺击'],['星河乱舞',44,12,'galaxy','光枪追刺，最后一击贯穿']],
- [['引力井',47,5,'well','持续吸引并灼伤周围敌人'],['相位迁移',48,6,'phase','瞬移并在两端引爆奥术'],['雷暴核心',49,13,'tempest','连续追踪雷击，击中则眩晕']],
- [['晨星',52,4,'dawn','圣弹穿透，命中恢复生命'],['赐福',53,8,'bless','加速普攻并持续恢复生命'],['圣域',54,14,'sanctuary','圣环脉冲，造成伤害并叠盾']],
- [['余火',57,4,'cinder','放出三枚点燃敌人的火种'],['引燃',58,6,'ignite','引爆燃烧状态，追加爆伤'],['不死鸟',59,13,'phoenix','火翼横扫，击中燃烧目标回血']]
+ [['挑空斩',2,baseCD[2],'lift','挑飞近敌，可接空中普攻'],['掠影步',3,baseCD[3],'blink','闪身穿过近敌，留下回斩'],['千刃圆舞',4,baseCD[4],'waltz','沿身侧交替斩击七次']],
+ [['圣盾投掷',7,baseCD[2],'disc','光盾飞出折返，两段贯穿'],['净罪环',8,baseCD[3],'cleanse','净化减速，震退并治疗'],['天穹审判',9,baseCD[4],'judge','三重圣柱，终击附加失血伤害']],
+ [['血镰',12,baseCD[2],'scythe','拉近敌人，挥镰吸血'],['断头台',13,baseCD[3],'execute','斩杀残血目标，击杀刷新'],['赤狱崩裂',14,baseCD[4],'rupture','引爆五段向前延伸的地火']],
+ [['镜刃',17,baseCD[2],'mirror','穿透晶刃并在原地留下碎晶'],['棱光牢笼',18,baseCD[3],'prison','向中心聚怪并冻结'],['辰星坠落',19,baseCD[4],'starfall','晶刺从四方向目标汇聚']],
+ [['后跃射',22,baseCD[2],'retreat','后跳拉开距离，连射三箭'],['猎人印记',23,baseCD[3],'mark','标记目标，四秒内增伤'],['暴雨箭幕',24,baseCD[4],'hail','向目标区域倾泻十二支箭']],
+ [['裂冰矢',27,baseCD[2],'shatter','命中冻结的敌人追加冰爆'],['镜湖',28,baseCD[3],'lake','脚下生成持续冻结的冰阵'],['极光贯穿',29,baseCD[4],'aurora','贯穿前方并引发连锁冰刺']],
+ [['登龙枪',32,baseCD[2],'vault','腾空挑枪，刷新一次跳跃'],['缚阵',33,baseCD[3],'hook','将前方敌人钩回并定身'],['百骑破军',34,baseCD[4],'cavalry','六道枪芒逐次贯穿前方']],
+ [['碎甲重踏',37,baseCD[2],'break','震地并让周围目标易伤'],['鳞返',38,baseCD[3],'reflect','格挡来袭弹体并反射'],['炎龙俯冲',39,baseCD[4],'dragon','突进并在落点引发龙炎']],
+ [['穿花',42,baseCD[2],'petal','闪身突刺，命中恢复生命'],['飞燕回锋',43,baseCD[3],'swallow','挑起近敌后再向下刺击'],['星河乱舞',44,baseCD[4],'galaxy','光枪追刺，最后一击贯穿']],
+ [['引力井',47,baseCD[2],'well','持续吸引并灼伤周围敌人'],['相位迁移',48,baseCD[3],'phase','瞬移并在两端引爆奥术'],['雷暴核心',49,baseCD[4],'tempest','连续追踪雷击，击中则眩晕']],
+ [['晨星',52,baseCD[2],'dawn','圣弹穿透，命中恢复生命'],['赐福',53,baseCD[3],'bless','加速普攻并持续恢复生命'],['圣域',54,baseCD[4],'sanctuary','圣环脉冲，造成伤害并叠盾']],
+ [['余火',57,baseCD[2],'cinder','放出三枚点燃敌人的火种'],['引燃',58,baseCD[3],'ignite','引爆燃烧状态，追加爆伤'],['不死鸟',59,baseCD[4],'phoenix','火翼横扫，击中燃烧目标回血']]
 ];
-heroes.forEach((h,i)=>h.skills.push(...techniques[i]));
+heroes.forEach((h,i)=>{
+    h.skills.push(...techniques[i]);
+});
 export const keysPC=['Q','E','R','T','Y'];
-export const stageCode=(i:number)=>i===21?'EX':(1+Math.floor(i/7))+'-'+(1+i%7);
+export const stageCode=(i:number)=>'Lv. '+entryLevel(i);
 export const regionId=(i:number)=>Math.floor(i/7);
 export const isArena=(i:number)=>i%7===6||i===21;
 export const isPath=(i:number)=>i<21&&(i%7===1||i%7===4);
@@ -78,30 +84,33 @@ export const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 export const clamp = (n: number, l: number, r: number) => Math.max(l, Math.min(r, n));
 export function fresh() {
     return {
-        gear:newGear(),completed:range(titles.length).map(()=>false),
+        platform:false,gear:newGear(),clearedVaults:range(9).map(()=>false),completed:range(titles.length).map(()=>false),
         trials:range(12).map(()=>0),practiceWins:range(12).map(()=>range(titles.length).map(()=>false)),
         roadX:1070,roadY:578,foundGates:range(titles.length).map(()=>false),
         waypoints:range(9).map(()=>false),
         relics:range(12).map(()=>false),
         kits:range(12).map(():number[]=>[]),
-        hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,1,0,0,0]), stars: range(titles.length).map(() => 0), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
+        hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,0,0,0,0]), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
 }
 export type Save = ReturnType<typeof fresh>;
 export const needed = (lv: number) => 60 + lv * 24;
-export function stats(save: Save, id = save.hero) {
-    const h = heroes[id], rank = save.rank[id];
-    let xp = save.xp[id], lv = 1;
+export function progress(save:Save,id=save.hero){
+    let xp=save.xp[id],lv=1;
     while (lv < maxLevel && xp >= needed(lv))
         xp -= needed(lv++);
+    return {lv,xp};
+}
+export function stats(save:Save,id=save.hero){
+    const h=heroes[id],rank=enhancement(save.gear,save.gear.worn[id][6]),{lv,xp}=progress(save,id);
     const kit=save.kits[id];
     const gear=gearPower(save,lv,id);
     const life=1+(kit.includes(9)?.14:0)+(resonates(kit,1)?.09:0);
-    return { lv, xp, gear, hp: gear.hp+Math.round(h.hp * life * (1 + .075 * (lv - 1) + .045 * rank)), atk: gear.atk+Math.round(h.atk * (resonates(kit,0)?1.08:1) * (1 + .09 * (lv - 1) + .085 * rank)), cost: 60 + 45 * rank, rank };
+    return { lv, xp, gear, hp: gear.hp+Math.round(h.hp * life * (1 + .075 * (lv - 1))), atk: gear.atk+Math.round(h.atk * (resonates(kit,0)?1.08:1) * (1 + .052 * (lv - 1))), rank };
 }
 export function points(save:Save){
- return Math.max(0,Math.min(15,2+stats(save).lv)-save.skills[save.hero].reduce((a,b)=>a+b,0))
+ return Math.max(0,skillBudget(progress(save).lv)-save.skills[save.hero].reduce((a,b)=>a+b,0))
 }
-export const cooldown=(h:number,i:number,rank:number)=>+(heroes[h].skills[i][2]*(1-.12*Math.max(0,rank-1))).toFixed(1);
+export const cooldown=(h:number,i:number,rank:number)=>+(baseCD[i]*(1-.04*Math.max(0,rank-1))).toFixed(1);
 // Each platform is specified in world space. Positive y points down.
 export type Deck = {
     x: number;
@@ -126,7 +135,7 @@ type Layout = [
     number,
     string?
 ][];
-// Hand-built routes. Side paths above the main route hold one of three star shards.
+// Hand-built routes. Raised walkways provide cover and routes around patrols.
 const routes: Record<number, Layout> = {
     0: [[0, 530, 930], [1060, 510, 670], [1830, 435, 400], [2360, 530, 740], [3240, 475, 480], [3870, 405, 420], [4360, 520, 770],
         [480, 385, 230, 'ledge'], [1280, 350, 225, 'ledge'], [2460, 365, 250, 'ledge'], [3470, 315, 215, 'ledge'], [4560, 365, 260, 'ledge']],
@@ -161,9 +170,9 @@ const patrols:Record<number,number[][]>={
 // Only the last leader can roll boss equipment. Each district has a small patrol pool.
 export const captains=[13,14,19,20,25,22,24,28,31,33,35,36,30,37,46,51,55,62,64,54,65,69];
 const patrolKinds=[
- [12,15,16],[12,13,17],[23,15,18],[16,17,21],[19,15,18],[21,23,18],[],
- [26,27,29],[26,28,32],[32,34,27],[28,29,34],[33,27,32],[34,32,29],[],
- [38,39,40],[42,43,44],[48,49,50],[52,53,57],[58,59,60],[61,63,56],[],[]
+ [12,15,16],[12,13,17],[23,15,18],[16,17,21],[19,15,18],[21,23,18],[22],
+ [26,27,29],[26,28,32],[32,34,27],[28,29,34],[33,27,32],[34,32,29],[28],
+ [38,39,40],[42,43,44],[48,49,50],[52,53,57],[58,59,60],[61,63,56],[38],[14]
 ];
 type Spawn = {id:number, captain?:boolean, at:number, deck:number, elite?:boolean, reserve?:boolean};
 type Seal = {start:number, end:number, room:number, clear:boolean, rune?:Loot};
@@ -210,12 +219,6 @@ export function course(stage:number,practice=0) {
     const prize=(x:number,y:number,type:string,room?:number)=>{
         const item={x,y,type,got:false,room};loot.push(item);return item;
     };
-    const coins=(x:number,y:number,to:number,end:number,n:number,arc=0)=>{
-        for(let k=0;k<n;k++){
-            const u=k/(n-1);
-            prize(x+(to-x)*u,y+(end-y)*u-arc*Math.sin(u*Math.PI),'coin');
-        }
-    };
     // Each bridge follows the previous room. Side branches are never an
     // implicit requirement for a normal jump.
     const bridge=(name:string,left:number,y:number,toY:number)=>{
@@ -224,14 +227,14 @@ export function course(stage:number,practice=0) {
         steps.forEach(([w,dy,type],i)=>{
             const py=Math.round(y+(toY-y)*(i+1)/(1+steps.length)+dy);
             add(x,py,w,type);
-            coins(x+57,py-57,x+w-57,py-57,3,18);
+
             x+=w+gap;
         });
         if(name==='fork'||name==='split'||name==='shaft'){
             const h=Math.max(231,Math.min(y,toY)-(name==='shaft'?236:202));
             add(left+gap+50,h,232,'ledge');
             add(left+gap+410,h-65,246,'ledge');
-            coins(left+gap+92,h-54,left+gap+607,h-119,8,31);
+
             if(name==='split')prize(left+gap+557,h-125,'potion');
         }
         return x;
@@ -266,15 +269,13 @@ export function course(stage:number,practice=0) {
             const high=stage%7===3, offset=high?248:142+(i+stage)%4*20;
             const x=ledge(.65,offset,258);
             if(high){
-                const runeX=ledge(.32,145,235);
+                ledge(.32,145,235);
                 seal.rune=prize(x,y-offset-55,'rune',deck);
-                if(i<3)prize(runeX,y-200,'star');
             }else{
-                if(i<3)prize(x,y-offset-56,'star');
                 if((i+stage)%3!==0)ledge(.29,126,218);
             }
             if(i===3)prize(start+w*.47,y-64,'potion');
-            coins(start+192,y-50,start+401,y-50,4,34);
+
             last=deck;
             if(i===Math.floor(waves.length/2))cp=deck;
             start=seal.end;
@@ -313,19 +314,14 @@ export function course(stage:number,practice=0) {
             }
             if(guard&&!ledges.some(([lx,,lw])=>lx>=ox&&lx<ox+w&&lx-ox+lw>width-430))
                 add(x+width-365,y-172,221,'ledge');
-            if(i+1<ground.length){
-                const [nx,ny]=ground[i+1];
-                if(!guards.includes(i+1)||!detours[track][i+1===guards[1]?0:1])
-                    coins(x+width-78,y-72,nx+shift+width-w+78,ny-72,5,94);
-            }
-            if(!type&&width>480)coins(x+(i?190:254),y-57,x+(i?337:401),y-57,4);
             if(track>=6&&i%2===1&&!guard)vents.push(x-68);
             shift+=width-w;
         });
-        const stars=[upper[0],upper[Math.floor(upper.length/2)],upper[upper.length-1]];
-        upper.forEach(d=>{
+        // Retain the existing potion ledges.
+        upper.forEach((d,j)=>{
+            if(j===0||j===Math.floor(upper.length/2)||j===upper.length-1)return;
             const p=decks[d];
-            prize(p.x+p.w/2,p.y-55,stars.includes(d)?'star':'potion');
+            prize(p.x+p.w/2,p.y-55,'potion');
         });
         length=decks[last].x+decks[last].w;
     }
@@ -334,50 +330,42 @@ export function course(stage:number,practice=0) {
         cap.captain=true;cap.elite=true;cap.id=captains[stage];
         if(isPath(stage)){cap.deck=last;cap.at=decks[last].x+decks[last].w*.73}
         const pool=patrolKinds[stage];
+        // Arena sentries can be killed for gold, even on an unsuccessful boss attempt.
+        if(arena)spawns.push({id:pool[0],at:542,deck:0});
         spawns.forEach((m,k)=>{if(m!==cap&&!pool.includes(m.id))m.id=pool[k%pool.length]});
     }
     return {decks,spawns,loot,vents,seals,length,arena,checkpoint:arena?0:decks[cp].x+85,
         checkDeck:cp, checkY:decks[cp].y, endY:decks[last].y,gate:length-108};
 }
 
-// Each province has a fork, a shared traversal skill and two seals on its boss.
-export const paths = [[0,1],[0,2],[1,3],[2,3],[3,4],[3,5],[4,6],[5,6]];
 export const powers = ['踏风','穿晶','坠焰'];
 export const powerUse = ['空中再按 ↑ 使出第三跳','空中 Shift 延长冲刺，击碎晶壁','空中按 ↓ 震击地面，破除焰印'];
 export const vaultNames = ['风铃古树','悬叶廊桥','流萤深井','鸣晶隧道','碎镜阶梯','浮空棱柱','灰烬熔井','炉心回廊','赤铁天台'];
 export const vaultIndex=(i:number)=>regionId(i)*3+i%7;
 export const hasVault=(i:number)=>i>=0&&i<21&&i%7<3;
 export const powerStage=(r:number)=>r*7+3;
-export const hasPower=(s:Save,r:number)=>!!s.completed[powerStage(r)];
+export const hasPower=(s:Save,r:number)=>!!s.completed[powerStage(r)]||progress(s).lv>=entryLevel(powerStage(r))+2;
 export const vaultReward=(i:number)=>regionId(i)*4+1+i%7;
-export const vaultOpen=(s:Save,i:number)=>hasVault(i)&&canVisit(s,i)&&s.waypoints[vaultIndex(i)]&&hasPower(s,regionId(i));
-export const vaultFoes = [[15,16],[14,18],[22,23],[34,27],[29,32],[33,34],[54,47],[51,56],[60,63]];
-export function canVisit(s:Save,i:number):boolean {
-    if(!Number.isInteger(i)||i<0||i>=titles.length)return false;
-    const c=s.completed;
-    if(c[i]||!i)return true;
-    switch(i%7){
-        case 0: return c[i-1];
-        case 1: return c[i-1];
-        case 2: return c[i-2];
-        case 3: return c[i-1]||c[i-2];
-        case 4: return c[i-1];
-        case 5: return c[i-2];
-        default:return c[i-1]&&c[i-2];
+export const vaultOpen=(s:Save,i:number)=>hasVault(i)&&canVisit(s,22+vaultIndex(i));
+export const vaultFoes = [[15,16],[14,18],[22,23],[34,27],[29,32],[33,34],[45,47],[51,56],[60,63]];
+export const dungeonId=(i:number,vault=false)=>vault?22+vaultIndex(i):i;
+export const dungeonName=(id:number)=>id>=22?vaultNames[id-22]:titles[id];
+export const dungeonBoss=(id:number)=>id>=22?vaultFoes[id-22][1]:captains[id];
+export const cleared=(s:Save,id:number)=>id>=22?s.clearedVaults[id-22]:s.completed[id];
+export function canVisit(s:Save,id:number):boolean{
+    return ladder.includes(id)&&progress(s).lv>=entryLevel(id);
+}
+export const requirement=(id:number)=>stageCode(id)+' 开放';
+export const roadsFor=(id:number)=>id>=22?vaultCourse(parentGate(id)):course(id);
+export function fitSkills(s:Save,j:number){
+    const lv=progress(s,j).lv,ranks=s.skills[j];
+    // Refund inaccessible ranks from old builds, keeping the first skill at all times.
+    let left=skillBudget(lv);
+    ranks[0]=Math.max(1,ranks[0]);
+    for(let i=0;i<5;i++){
+        ranks[i]=Math.min(left,rankLimit(lv,i),ranks[i]);
+        left-=ranks[i];
     }
-}
-export function requirement(i:number){
-    const a=stageCode(i-2), b=stageCode(i-1);
-    return '通关 '+(i%7===6?a+' 和 '+b:i%7===3?a+' 或 '+b:[2,5].includes(i%7)?a:b);
-}
-export function routesFrom(s:Save,i:number){
-    const base=regionId(i)*7;
-    if(i===21)return [];
-    if(i%7===6)return [i+1];
-    const next=paths.filter(p=>p[0]===i%7).map(p=>base+p[1]).filter(n=>canVisit(s,n));
-    if(!next.length)return [base+(i%7===4?5:4)];
-    const freshPaths=next.filter(n=>!s.completed[n]);
-    return freshPaths.length?freshPaths:next;
 }
 export const sigils=['锋刃','圣佑','流风','星术'];
 export const bonds=['攻击力 +8%','生命上限 +9%','闪避冷却缩短 0.3 秒','战技伤害 +12%'];
@@ -404,11 +392,17 @@ export function grantRoute(s:Save,i:number){
     const first=s.completed.indexOf(false);
     s.unlocked=first<0?titles.length-1:first;
 }
-export function migrate(data:Partial<Save>):Save {
-    const s={...fresh(),...data};
+export function migrate(data:Partial<Save>&{stars?:number[]}):Save {
+    // Only the oldest saves lack explicit clear flags. Drop the retired rating on load.
+    const {stars,...current}=data;
+    const s={...fresh(),...current};
     s.gear=readGear(data.gear);
+    if(!data.gear?.enhanced)migrateEnhancement(s.gear,s.rank);
+    s.clearedVaults=range(9).map(n=>data.clearedVaults?.[n]===true||data.relics?.[Math.floor(n/3)*4+1+n%3]===true);
+    s.skills=range(12).map(j=>s.skills[j].slice());
+    for(let j=0;j<12;j++)fitSkills(s,j);
     s.completed=range(titles.length).map(i=>Array.isArray(data.completed)
-        ? data.completed[i]===true : i<s.unlocked||s.stars[i]>0);
+        ? data.completed[i]===true : i<s.unlocked||(stars?.[i]??0)>0);
     s.practiceWins=range(12).map(j=>range(titles.length).map(i=>data.practiceWins?.[j]?.[i]===true));
     s.foundGates=range(titles.length).map(i=>s.completed[i]||data.foundGates?.[i]===true);
     s.relics=range(relics.length).map(i=>data.relics?.[i]===true);
@@ -422,7 +416,7 @@ export function migrate(data:Partial<Save>):Save {
         const i=Math.floor(j/3)*7+j%3;
         return data.waypoints?.[j]===true||s.relics[vaultReward(i)]||(!data.waypoints&&s.completed[i]);
     });
-    if(!canVisit(s,s.stage))s.stage=0;
+    if(!titles[s.stage]||!canVisit(s,s.stage))s.stage=0;
     return s;
 }
 
@@ -443,22 +437,41 @@ export function vaultCourse(stage:number):ReturnType<typeof course>{
     const layout:Layout=[[0,[560,510,350][r],r===1?710:625],...vaultLayouts[id]];
     const decks=layout.map(([x,y,w,type='floor'],j)=>({x,y,w,type,ox:x,oy:y,timer:0,phase:1.7*j}));
     const last=decks.length-1,d=decks[last],length=d.x+d.w,loot:Loot[]=[];
-    for(let j=1;j<last;j++){
-        const p=decks[j];
-        if(p.type!=='slide'&&p.type!=='lift')
-            loot.push({x:p.x+p.w/2,y:p.y-55,type:'coin',got:false});
-    }
-    const spawns=vaultFoes[id].map((foe,k)=>({id:foe,deck:last,at:d.x+(k?835:410),elite:!!k,captain:!!k}));
+    const spawns:Spawn[]=vaultFoes[id].map((foe,k)=>({id:foe,deck:last,at:d.x+(k?835:410),elite:!!k,captain:!!k}));
+    // The old traversal tests now have their own patrol and final encounter.
+    const escort=[17,21,12,26,35,31,41,58,59][id];
+    spawns.unshift({id:escort,deck:last,at:d.x+215},{id:vaultFoes[id][0],deck:last,at:d.x+620});
     return {decks,spawns,loot,seals:[],vents:[],length,arena:false,
         checkpoint:d.x+85,checkDeck:last,checkY:d.y,endY:d.y,gate:length-108};
 }
+const residentTypes=ladder.map(id=>{
+    const chief=dungeonBoss(id);
+    return Array.from(new Set(roadsFor(id).spawns.filter(m=>m.id!==chief).map(m=>enemyName(m.id))));
+});
+// Rates and sources come from the same roster that spawns into each map.
+const yields=(room:boolean)=>ladder.map(id=>{
+    const counts=[0,0,0,0,0];
+    const base=roadsFor(id);
+    for(const m of (room?roomMap(id,base).map:base).spawns){
+        const d=materialDrop(m.id,m.captain?'boss':m.elite?'elite':'mob');
+        counts[d.kind]+=d.amount;counts[4]+=d.cores;
+    }
+    return counts;
+});
+export const supplies=yields(true),pathSupplies=yields(false);
+const sources=ladder.map(id=>{
+    const list=roadsFor(id).spawns;
+    return range(5).map(k=>list.find(m=>k===4?m.captain:materialDrop(m.id,'mob').kind===k)?.id??dungeonBoss(id));
+});
+export const sourceEnemy=(id:number,kind:number)=>sources[ladder.indexOf(id)][kind];
+export const mobList=(id:number)=>residentTypes[ladder.indexOf(id)];
 export const skillTime=(s:Save,i:number,rank:number)=>
     +(cooldown(s.hero,i,rank)*(s.kits[s.hero].includes(7)?.9:1)).toFixed(1);
 // For the first visit the portal glows at the start. The other eight lie on upper routes.
 export const portals:[number,number,string][]=[
-    [0,318,'起点右侧'],[3,53,'第二座高台左侧'],[6,198,'第二处战场的星辉右侧'],
+    [0,318,'起点右侧'],[3,53,'第二座高台左侧'],[6,198,'第二处战场的高台右侧'],
     [2,109,'起点右上方的小平台'],[7,110,'旗帜右侧的高台'],[9,109,'第二处战场的左侧高台'],
-    [1,197,'起点上方的星辉右侧'],[9,110,'旗帜右侧的高台'],[9,109,'第二处战场的右侧高台']
+    [1,197,'起点上方的平台右侧'],[9,110,'旗帜右侧的高台'],[9,109,'第二处战场的右侧高台']
 ];
 export const awakened=(s:Save)=>sigils.some((_,k)=>resonates(s.kits[s.hero],k));
 export const echoes=[
