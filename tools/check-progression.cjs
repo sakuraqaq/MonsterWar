@@ -50,13 +50,13 @@ for(const id of advanced){
  const s=fresh();s.hero=roots[id];s.trials[id]=2;s.xp[s.hero]=xp(18)
  assert(transfer(s,id));assert.equal(s.gear.worn[id][6],codeFor(id,6,1));assert.equal(stats(s).gear.pen,8)
 }
-assert.deepEqual(skillLevels.map(row=>row[0]),[1,5,12,20,35])
-assert.deepEqual(baseCD,[4,7,10,15,24])
-for(let i=1;i<5;i++)assert(skillScale[i]>skillScale[i-1])
+assert.deepEqual(skillLevels.map(row=>row[0]),[1,5,12,20,35,46])
+assert.deepEqual(baseCD,[4,7,10,15,24,30])
+for(let i=1;i<6;i++)assert(skillScale[i]>skillScale[i-1])
 for(const job of range(heroes.length)){
  const g=game(),s=g.save;s.hero=job
  if(advanced.includes(job))s.trials[job]=3
- for(let i=0;i<5;i++){
+ for(let i=0;i<heroes[job].skills.length;i++){
   assert.equal(heroes[job].skills[i][2],baseCD[i])
   for(let rank=i?0:1;rank<3;rank++){
    const min=skillLevels[i][rank]
@@ -76,7 +76,7 @@ for(const job of range(heroes.length)){
   s.skills[job]=[3,3,3,3,3];s.xp[job]=xp(lv)
   const old=migrate(s),r=old.skills[job]
   assert(r.every((v,i)=>v<=rankLimit(lv,i)))
-  assert.equal(points(old)+r.reduce((a,b)=>a+b,0),skillBudget(lv))
+  assert.equal(points(old)+r.reduce((a,b)=>a+b,0),skillBudget(lv,heroes[job].skills.length))
  }
 }
 // Exclude critical strikes so this measures the raw attack and armor factors.
@@ -103,7 +103,7 @@ for(const quality of [-1,1,2,4]){
  const hp=m.hp; b.hit(m,1)
  assert.equal(hp-m.hp,Math.max(1,Math.round(b.st.atk*b.output)), 'Non-critical damage should use the same armor curve as the menu')
 }
-console.log('31 named encounters, 54 regular enemy types, kill-only gold, 8 starter weapons, 60 skills, legacy ranks, armor and regeneration OK')
+console.log('31 named encounters, 54 regular enemy types, kill-only gold, 8 starter weapons, 61 skills, legacy ranks, armor and regeneration OK')
 const g=game();g.save.hero=5;g.save.xp[5]=xp(19);g.save.trials[5]=3
 for(const p of [6,0])receive(g.save.gear,codeFor(5,p,1))
 optimize(g.save,19)

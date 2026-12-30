@@ -1,14 +1,15 @@
 // Runtime and atlases use the same joint solver, including inverse kinematics.
 const {heroes,bestiary}=require('./Content'),{frames,beastPage,borders}=require('./Frames')
-const {solve,weaponData}=require('./Skeleton'),{puppet,dress}=require('./Puppet')
+const {solve,weaponData,redSword}=require('./Skeleton'),{puppet,dress}=require('./Puppet')
 const {beast,beastBones,beastMesh,families}=require('./Beasts'),T=require('./Tracks'),{slots}=require('./Skins')
 const names=[...heroes.map(h=>h.name),...bestiary],imgs={}
 const keys={idle:'待机',run:'移动',attack:'普通攻击',skill1:'技能一',skill2:'技能二',skill3:'技能三',skill4:'技能四',skill5:'技能五',jump:'跳跃',dodge:'闪避',hurt:'受击'}
-const actions=i=>i<12?Object.keys(keys):['idle','run','attack','skill1','hurt']
-const title=(i,a)=>i>=12&&a==='skill1'?require('./Tactics').moveOf(i)[0]:a.startsWith('skill')?heroes[i].skills[Number(a.slice(5))-1][0]:keys[a]
-const count=(i,a)=>(i===4||i===5)&&a==='attack'?32:i<12?({idle:24,run:32,jump:24,attack:24,dodge:16,hurt:12}[a]||32):({idle:16,run:20,hurt:12,attack:20,skill1:24}[a])
-const seconds=(i,a)=>(i===4||i===5)&&a==='attack'?heroes[i].interval:i>=12?({run:.72,skill1:.95,attack:.75}[a]||T.duration[a]):T.duration[a]
-const data=(i,a,p)=>({action:a,phase:p,time:p*seconds(i,a),variant:i>=66?(a==='skill1'?(i===69?2:1):0):undefined})
+const combos={attack:1,rise:2,crush:0}
+const actions=i=>i===2?['idle','run','jump',...Object.keys(combos),'skill1','skill2','skill3','skill4','skill5','hurt']:i<12?Object.keys(keys):['idle','run','attack','skill1','hurt']
+const title=(i,a)=>i===2&&a in combos?['下劈','横斩','上挑'][combos[a]]:i>=12&&a==='skill1'?require('./Tactics').moveOf(i)[0]:a.startsWith('skill')?heroes[i].skills[Number(a.slice(5))-1][0]:keys[a]
+const count=(i,a)=>i===2?({idle:24,run:32,jump:32,attack:24,rise:24,crush:24,hurt:12,skill5:60}[a]||36):(i===4||i===5)&&a==='attack'?32:i<12?({idle:24,run:32,jump:24,attack:24,dodge:16,hurt:12}[a]||32):({idle:16,run:20,hurt:12,attack:20,skill1:24}[a])
+const seconds=(i,a)=>i===2&&a in combos?.51:(i===4||i===5)&&a==='attack'?heroes[i].interval:i>=12?({run:.72,skill1:.95,attack:.75}[a]||T.duration[a]):T.duration[a]
+const data=(i,a,p)=>({action:i===2&&a in combos?'attack':a,phase:p,time:p*seconds(i,a),variant:i===2&&a in combos?combos[a]:i>=66?(a==='skill1'?(i===69?2:1):0):undefined})
 const render=(c,i,s)=>(i<12?puppet:beast)(c,imgs,i,s)
 const pose=(i,a,p)=>(i<12?solve:beastBones)(i,data(i,a,p))
 const canvas=(w,h)=>{const v=document.createElement('canvas');v.width=w;v.height=h;return v}
@@ -19,6 +20,7 @@ const loaded=Promise.all(Object.entries(assets).map(([k,src])=>new Promise((ok,n
 // orientations, while exported textures face the same way as the preview.
 const magic=require('./Arcana'),uv=require('./TextureRegions').regions
 function textureInfo(i,a){
+ if(i===2&&a in combos)return null
  if(a!=='attack'&&!a.startsWith('skill'))return null
  const ch=i*5+Number(a.slice(5))-1
  const n=i>=12?magic.enemyImage(i,data(i,a,0).variant):
@@ -44,6 +46,10 @@ function record(i){
   rig.attachments=['head','torso','cape','upperArm','forearm','hand','thigh','shin','boot','weapon']
   const t=T.rigs[i],which=[t,...T.skillTracks[i],'hurt','dodge',...(t==='sword'?['rising']:[])]
   rig.motion={bowHand:t==='bow'?T.bowKeys:undefined,bowRelease:t==='bow'?T.bowRelease:undefined,stance:T.guard[t],strideLength:T.strideLength,stride:T.strideKeys,swingAngles:T.swingKeys,legLengths:[T.upperLeg,T.lowerLeg],skills:T.skillTracks[i],keys:Object.fromEntries(which.map(k=>[k,T.clips[k]]))}
+  if(i===2){
+    const {redKeys}=require('./Berserker')
+    Object.assign(rig.motion,{stance:redKeys.idle[0].slice(1),keys:{...redKeys,hurt:T.clips.hurt},skills:['skill1','skill2','skill3','skill4','skill5'],combos,redSword})
+  }
  }else{rig.texture=beastPage(i)+'.png';rig.region=frames[i];rig.cutline=borders[i];rig.mesh=beastMesh(i)}
  for(const a of actions(i)){
   const n=count(i,a)

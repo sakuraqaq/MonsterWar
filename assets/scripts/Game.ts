@@ -1,7 +1,7 @@
 import {district,districts,ladder,nearest,parentGate,skillLevels,entryLevel,armorAt} from './Dungeons';
 import {codeFor,slotOf,quality,owner,epicReady,equip,optimize,receive,maxGrade,wearable,enhance,enhancement,recipe,materials} from './Gear';
 import { Battle, Command, Input } from './Battle';
-import { isArena, points, titles, regionId, fresh, Save, heroes, keysPC, slotKeys, defaultBar, stats, clamp, W, H } from './Content';
+import { isArena, points, titles, regionId, fresh, Save, heroes, keysPC, slotKeys, defaultBar, initialSkills, bookStep, stats, clamp, W, H } from './Content';
 import { canVisit,requirement,dungeonId,supplies,pathSupplies,progress,stageCode,capacity,migrate,grantRoute,relics,
     vaultOpen,vaultIndex,hasVault,portals,vaultReward,hasPower,powers,powerStage,powerUse,windRune } from './Content';
 import {World,Place,gates,shops,places,homeX,baseJobs,jobOrder,trials,trialHint,passedTrial,roots,branches,
@@ -26,6 +26,10 @@ export class Game {
     inspectCam:number|null=null;
     view=fitWindow(W,H);
     bones = false;
+    // F6 optionally loads the previous two-handed atlas for comparison.
+    redFrames=false;
+    redReady=false;
+    loadRed?:()=>void;
     target=13;
     chapter=0;
     focus=0;
@@ -145,12 +149,26 @@ export class Game {
         if(id===windRune)this.toast(slot<0?'已装配踏风符文  ·  空中可再跳一次':'已卸下踏风符文  ·  恢复单次跳跃');
     }
     slowMotion=false;
+    // Enabled only in the separate, in-memory training build.
+    party=false;
+    switchDemo(index:number){
+        if(!this.party)return;
+        const s=this.save,id=(index+heroes.length)%heroes.length;
+        s.hero=id;s.xp[id]=200000;s.trials[id]=3;s.skills[id]=heroes[id].skills.map(()=>3);s.auto=false;
+        this.redFrames=false;this.bones=false;
+        this.practice(this.target);
+    }
     practice(id:number){
         const direction=id<this.target?-1:1;
         this.target=12+((id-12+58)%58);
         if(this.target>=66&&this.target<=68&&!epicReady(this.save,stats(this.save).lv))this.target=direction<0?65:69;
         const stage=this.target<26||this.target===66?6:this.target<38||this.target===67?13:this.target===69?21:20;
         this.battle=new Battle(this.save,stage,this.sfx,this.target);
+        if(this.party){
+            const b=this.battle,m=b.foes[0];
+            m.cd=Infinity;
+            b.x=m.x-(this.save.hero===7?404:heroes[this.save.hero].range>300?340:145);
+        }
         this.go('fight');this.acc=0;
     }
     screen: Screen = 'road';
@@ -243,7 +261,7 @@ export class Game {
     constructor(public storage: Pick<Storage, 'getItem' | 'setItem'>, public sound: (s: string) => void, public music: (v: boolean, volume: number, voices: boolean, effects: boolean) => void) {
         try {
             const data = JSON.parse(storage.getItem(slot) || 'null');
-            if (data && data.rank?.length === 12 && data.xp?.length === 12 && data.skills?.length===12 && data.skills.every((v:number[])=>v.length===5&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=3)) && titles[data.stage] && heroes[data.hero]){
+            if (data && data.rank?.length === 12 && data.xp?.length === 12 && data.skills?.length===12 && data.skills.every((v:number[],i:number)=>Array.isArray(v)&&(v.length===5||v.length===heroes[i].skills.length)&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=3)) && titles[data.stage] && heroes[data.hero]){
                 this.save = migrate(data);
                 if('stars' in data)this.persist();
             }
@@ -302,7 +320,7 @@ export class Game {
         s.xp[s.hero] += b.xp;
         s.gold += b.coins;
         const level=progress(s).lv;
-        const learned=skillLevels.findIndex(t=>t[0]>this.lastLevel&&t[0]<=level);
+        const learned=skillLevels.findIndex((t,i)=>i<heroes[s.hero].skills.length&&t[0]>this.lastLevel&&t[0]<=level);
         if(learned>=0&&!this.questNote.includes('试炼'))this.questNote='可学习  ·  '+heroes[s.hero].skills[learned][0]+'    返回大世界按 H';
         if(this.lastLevel<18&&stats(s).lv>=18&&baseJobs.includes(s.hero))this.questNote='已达 18 级  ·  按 T 寻找转职导师';
         if(b.epic){
@@ -406,6 +424,9 @@ export class Game {
             return;
         }
         if(a==='practice'){this.practice(this.target);return}
+        if(this.party&&this.battle?.training&&(a==='partyPrev'||a==='partyNext')){
+            this.switchDemo(s.hero+(a==='partyPrev'?-1:1));return;
+        }
         if(a==='slomo'){this.slowMotion=!this.slowMotion;return}
         if(a==='opponent+'||a==='opponent-'){this.practice(this.target+(a==='opponent+'?1:-1));return}
         if(a==='difficulty'&&(this.screen==='home'||this.screen==='road')){
@@ -451,10 +472,10 @@ export class Game {
             return this.atlas(this.chosen%4?22+Math.floor(this.chosen/4)*3+this.chosen%4-1:Math.floor(this.chosen/4)*7);
         if(a==='equip')return this.equip();
         if(a==='resetBar'&&this.screen==='book'){
-            s.bars[s.hero]=defaultBar();this.persist();this.toast('已恢复默认技能键位');return;
+            s.bars[s.hero]=defaultBar(s.hero);this.persist();this.toast('已恢复默认技能键位');return;
         }
         if(a==='resetSkills'){
-            s.skills[s.hero]=[1,0,0,0,0];this.persist();this.toast('已返还技能点');return
+            s.skills[s.hero]=initialSkills(s.hero);this.persist();this.toast('已返还技能点');return
         }
         if(a.startsWith('learn')){
             const i=Number(a.slice(5)),r=s.skills[s.hero];
@@ -545,8 +566,8 @@ export class Game {
             }
     }
     get bookRow(){
-        const dy=this.hoverY-123;
-        return this.hoverX>=369&&this.hoverX<=1224&&dy>=0&&dy<455&&dy%91<81?Math.floor(dy/91):-1;
+        const dy=this.hoverY-123,job=this.save.hero,step=bookStep(job);
+        return this.hoverX>=369&&this.hoverX<=1224&&dy>=0&&dy<step*heroes[job].skills.length&&dy%step<step-10?Math.floor(dy/step):-1;
     }
     key(code: string, down: boolean, repeat = false) {
         if (down)
@@ -608,6 +629,13 @@ export class Game {
         if(code==='KeyF'&&(this.screen==='journey'||this.screen==='result'&&this.battle?.finished===-1)){
             this.act('farm');return;
         }
+        if(code==='F6'&&this.save.hero===2&&this.screen==='fight'){
+            this.bones=false;
+            this.redFrames=!this.redFrames;
+            if(this.redFrames&&!this.redReady)this.loadRed?.();
+            this.toast(this.redFrames?(this.redReady?'狂战士 · 双手旧版':'正在加载双手旧版'):'狂战士 · 单手巨剑');
+            return;
+        }
         if(code==='KeyB') {this.act('bones'); return;}
         if (code === 'Escape' || code === 'KeyP') {
             if(this.screen==='road'){
@@ -643,6 +671,9 @@ export class Game {
             }else if(code==='ArrowDown'&&this.battle?.atPortal){this.act('down');return}
             if(code==='KeyV'&&this.battle!.ground<0){this.battle!.dive();return}
             if(this.battle!.training){
+                if(this.party&&['Tab','PageUp','PageDown'].includes(code)){
+                    this.act(code==='PageUp'?'partyPrev':'partyNext');return;
+                }
                 if(code==='BracketLeft'||code==='BracketRight')this.act(code==='BracketLeft'?'opponent-':'opponent+');
                 if(code==='KeyZ')this.act('slomo');
             }
@@ -701,7 +732,7 @@ export class Game {
                 return;
             }
             if(code==='KeyH')this.act('home');
-            if(code.startsWith('Digit')&&Number(code.slice(5))>=1&&Number(code.slice(5))<=5)this.act('learn'+(Number(code.slice(5))-1));
+            if(code.startsWith('Digit')&&Number(code.slice(5))>=1&&Number(code.slice(5))<=heroes[this.save.hero].skills.length)this.act('learn'+(Number(code.slice(5))-1));
         }
         else if (code === 'Enter' && this.screen === 'pause')
             this.act('resume');

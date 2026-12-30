@@ -10,11 +10,11 @@ export const district=(id:number)=>districts.findIndex(row=>row.includes(id));
 export const parentGate=(id:number)=>id<22?id:Math.floor((id-22)/3)*7+(id-22)%3;
 export const entryLevel=(id:number)=>Math.min(60,1+2*ladder.indexOf(id));
 export const nearest=(lv:number)=>ladder[Math.min(30,lv===60?30:Math.floor((lv-1)/2))];
-export const skillLevels=[[1,8,16],[5,15,26],[12,22,36],[20,31,48],[35,45,55]];
-export const baseCD=[4,7,10,15,24];
-export const skillScale=[.74,.94,1.15,1.48,1.84];
+export const skillLevels=[[1,8,16],[5,15,26],[12,22,36],[20,31,48],[35,45,55],[46,53,60]];
+export const baseCD=[4,7,10,15,24,30];
+export const skillScale=[.74,.94,1.15,1.48,1.84,2.05];
 export const rankLimit=(lv:number,i:number)=>skillLevels[i].filter(v=>v<=lv).length;
-export const skillBudget=(lv:number)=>Math.min(15,1+Math.floor((lv-1)/3));
+export const skillBudget=(lv:number,count=5)=>Math.min(count*3,1+Math.floor((lv-1)/3));
 export const armorAt=(lv:number)=>Math.max(0,Math.round((lv-1)*.78));
 export const throughput=(pen:number,armor:number)=>{
  const gap=Math.max(0,armor-pen);

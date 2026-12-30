@@ -1,7 +1,8 @@
+import {redClip,redKeys,redPhase,sampleRed} from './Berserker'
 // Local joints use a 160-unit reference rig. Apply one scale at the feet in all
 // full-body views, after solving IK, so bone angles and the bow draw stay intact.
 export const heightTier = [
- '高','高','高','高',             // 剑士、圣战士、狂战士、晶剑士
+ '高','高','高','高',             // 剑士、圣战士、狂战士、魔剑士
  '中','中',                       // 弓箭手、寒冰射手
  '中高','中高','中高',           // 长枪兵、龙骑士、枪姬
  '低','中高','低',               // 魔法师、神官、火焰女巫
@@ -11,10 +12,10 @@ export const heroScale = heightTier.map(tier=>proportions[tier])
 export const battleZoom = .93
 // Motion keys [time, spine tilt, dominant hand X/Y from chest, weapon pitch,
 // pelvis shift, pelvis drop]. Spline sampling keeps velocity continuous at keys.
-export type Action='idle'|'run'|'attack'|'skill1'|'skill2'|'skill3'|'skill4'|'skill5'|'jump'|'dodge'|'hurt'
+export type Action='idle'|'run'|'attack'|'skill1'|'skill2'|'skill3'|'skill4'|'skill5'|'skill6'|'jump'|'dodge'|'hurt'
 export type Pose={action:Action; phase:number; time:number; stride?:number; speed?:number; airborne?:number; variant?:number; injury?:number;land?:number; skeleton?:boolean; fx?:boolean; sprite?:boolean}
 export const rigs=['sword','sword','great','sword','bow','bow','spear','spear','spear','staff','staff','staff']
-export const duration:Record<Action,number>={idle:2.4,run:.564,attack:.48,skill1:.74,skill2:.95,skill3:.68,skill4:.79,skill5:1.06,jump:.92,dodge:.42,hurt:.35}
+export const duration:Record<Action,number>={idle:2.4,run:.564,attack:.48,skill1:.74,skill2:.95,skill3:.68,skill4:.79,skill5:1.06,skill6:1.42,jump:.92,dodge:.42,hurt:.35}
 export const hierarchy:Record<string,string>={
  pelvis:'root',lumbar:'pelvis',spine:'lumbar',chest:'spine',neck:'chest',head:'neck',crest:'head',
  shoulderL:'clavicleL',elbowL:'shoulderL',wristL:'elbowL',fistL:'wristL',
@@ -121,6 +122,7 @@ export function sample(keys:number[][],t:number,loop=false){
 }
 export const lerp=(a:number,b:number,t:number)=>a+(b-a)*t
 export function keyPose(id:number,pose:Pose){
+ if(id===2&&redKeys[redClip(pose)])return sampleRed(redClip(pose),redPhase(pose))
  const {action,phase,variant}=pose,weapon=rigs[id],initial=guard[weapon]
  let track=action.startsWith('skill')?skillTracks[id][Number(action.slice(5))-1]:
  action==='attack'?((variant===2&&weapon==='sword')?'rising':weapon):action

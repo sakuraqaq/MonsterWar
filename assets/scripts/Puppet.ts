@@ -1,9 +1,9 @@
 import {slots} from './Skins'
-import {solve,PoseMixer,debugPose,Joint,weaponData} from './Skeleton'
+import {solve,PoseMixer,debugPose,Joint,weaponData,redSword} from './Skeleton'
 import {archer,Pose,rigs,heroScale} from './Tracks'
 import {heroes} from './Content'
 import {stamp} from './Arcana'
-import {enchant} from './Sorcery'
+import {enchant,streamers} from './Sorcery'
 type C=CanvasRenderingContext2D
 // [width, height, attachment origin in head atlas, torso width/height, cape width/height, limb thickness]
 export const dress=[
@@ -21,7 +21,7 @@ export const dress=[
  [68,64,.61,.79,62,72,80,94,.82]
 ]
 export function puppet(c:C,img:Record<string,HTMLImageElement>,id:number,state:Pose & {portrait?:boolean},mixer?:PoseMixer) {
- const raw=solve(id,state),s=mixer?mixer.mix(raw,state):raw,im=img['rig'+Math.floor(id/4)],kit=slots[id],k=rigs[id],tint=heroes[id].tint
+ const raw=solve(id,state),s=mixer?mixer.mix(raw,state,id):raw,im=img['rig'+Math.floor(id/4)],kit=slots[id],k=rigs[id],tint=heroes[id].tint
  const [hw,hh,hx,hy,bw,bh,cw,ch,weight]=dress[id],time=state.time
  const [len,gy,gx,ww]=weaponData(id),p=state.phase
  const part=(n:number,x:number,y:number,angle:number,w:number,h:number,anchorX=.5,anchorY=0)=>{
@@ -50,15 +50,29 @@ export function puppet(c:C,img:Record<string,HTMLImageElement>,id:number,state:P
  }
  const arm=(which:string)=>{
   const joint=s['shoulder'+which],elbow=s['elbow'+which],wrist=s['wrist'+which]
-  limb(4,elbow,wrist,(id===5?19:14.6)*weight,5,4)
+  limb(4,elbow,wrist,(id===5?19:14.6)*weight,5,id===2?2:4)
   limb(3,joint,elbow,(id===3||id===0?28:22)*weight,12,5)
  }
  const glove=(which:string)=>{
   const j=s['fist'+which]
-  part(5,j.x,j.y,j.a-.14,14.6*weight,16*weight,.54,.55)
+  if(id===2){
+    // The top 30% is the cuff. Keep the knuckle centre on the wrap.
+    const [x,y,w,h]=kit[5]
+    c.save();c.translate(j.x,j.y);c.rotate(j.a)
+    c.drawImage(im,x,y,w,h,-6.95,-10.35,13.9,16.2)
+    c.restore()
+  }else part(5,j.x,j.y,j.a-.14,14.6*weight,16*weight,.54,.55)
  }
  const weapon=()=>{
-  part(9,s.grip.x,s.grip.y,s.grip.a,ww,len,gx,gy)
+  if(id===2){
+   // Preserve the guard and the ruby pommel. Only the leather wrap is longer.
+   const [x,y,w,h]=kit[9],{blade,first,wrap,pommel}=redSword
+   c.save();c.translate(s.grip.x,s.grip.y);c.rotate(s.grip.a)
+   c.drawImage(im,x,y,w,610,-ww*gx,-first-blade,ww,blade+.32)
+   c.drawImage(im,x,y+610,w,155,-ww*gx,-first,ww,wrap+.32)
+   c.drawImage(im,x,y+765,w,h-765,-ww*gx,wrap-first,ww,pommel)
+   c.restore()
+  }else part(9,s.grip.x,s.grip.y,s.grip.a,ww,len,gx,gy)
   if(k==='bow'){
    const aim=archer(id,state),u=s.limbUpper,v=s.limbLower,r=s.nock
    c.save();c.strokeStyle=aim.active?'#fffce5':'#d7e7ff9a';c.lineWidth=aim.active?.81:.5
@@ -78,6 +92,7 @@ export function puppet(c:C,img:Record<string,HTMLImageElement>,id:number,state:P
  c.scale(scale,scale)
  if(state.fx!==false)enchant(c,id,state,s,false,img)
  if(state.sprite!==false){
+  if(id===2&&!state.portrait)streamers(c,state,s)
   // Deform the cape around the skinned centreline, sharing section edges.
   const [u,v,w,h]=kit[2]
   const cloth=[s.cape,s.fold1,s.fold2,s.fold3,s.hem]

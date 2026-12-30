@@ -1,5 +1,6 @@
 import { _decorator, Component, Node, Sprite, SpriteFrame, Texture2D, UITransform, resources, ImageAsset, JsonAsset, AudioClip, AudioSource, Input, input, EventTouch, EventMouse, sys, view, ResolutionPolicy, game, Game as Engine, Mask } from 'cc';
 import { Game } from './Game';
+import {redPages} from './BerserkerAtlas';
 import {fitWindow,pointAt,webInsets,desktopPixels} from './Viewport';
 import { Cues } from './Foley';
 import { Paint, Art } from './Paint';
@@ -86,6 +87,22 @@ export class Expedition extends Component {
                     else if (this.track.playing)
                         this.track.pause();
                 });
+                const run=this.run;
+                let loading=false;
+                run.loadRed=()=>{
+                    if(loading||run.redReady)return;
+                    loading=true;
+                    let left=redPages.length, failed=false;
+                    for(const name of redPages)resources.load(name,ImageAsset,(error,asset)=>{
+                        if(!this.isValid)return;
+                        if(error)failed=true;
+                        else images[name]=asset.data as HTMLImageElement;
+                        if(--left===0){
+                            loading=false;run.redReady=!failed;
+                            if(failed){run.redFrames=false;run.toast('旧版加载失败，已恢复单手巨剑')}
+                        }
+                    });
+                };
                 this.paint = new Paint(ctx, this.run, images);
                 this.loaded = true;
             }
@@ -167,7 +184,7 @@ export class Expedition extends Component {
     private keyDown=(e:KeyboardEvent)=>{
         if(e.metaKey||e.altKey||e.ctrlKey||!this.run)return;
         const code=e.code||e.key;
-        if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(code))e.preventDefault();
+        if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','F6'].includes(code))e.preventDefault();
         this.run.key(code,true,e.repeat);
     };
     private keyUp=(e:KeyboardEvent)=>this.run?.key(e.code||e.key,false);

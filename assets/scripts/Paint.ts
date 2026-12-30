@@ -8,17 +8,22 @@ import {residents,townWidth,roadWidth,roadEnd,areaName,places,gates,jobOrder,bra
 import {field,impact,projectile,forecast,stamp,spells} from './Arcana';
 import {canVisit,requirement,powers,powerUse,hasPower,windRune,canDoubleJump,hasVault,vaultOpen,vaultReward,
     vaultIndex,vaultNames,relics,capacity,resonates,sigils,bonds,portals,awakened,echoes,
-    keysPC,keyFor,slotKeys,skillTime,points,routeType,terrainNames} from './Content';
+    keysPC,keyFor,slotKeys,skillTime,bookStep,points,routeType,terrainNames} from './Content';
 import {moveOf,windTime} from './Tactics';
-import {PoseMixer} from './Skeleton';
-import {puppet} from './Puppet';
+import {castHero} from './Cast';
+import {sunId,sunIcon,sunShot,sunBurst,sunBolt,sunPreview} from './Sunlance';
+import {lion} from './Lion';
 import {beast} from './Beasts';
-import {Action,battleZoom,heroScale} from './Tracks';
+import {Action,battleZoom,heroScale,duration} from './Tracks';
 import { Game } from './Game';
 import { W, H, clamp, stats, heroes, needed, regionId, stageCode, titles, regions, colors, range, enemyName, isArena } from './Content';
 
 import { drawMotion } from './Motion';
 import { Battle } from './Battle';
+import {Pose} from './Tracks';
+import {redClip,redPhase} from './Berserker';
+import {redAtlas,redScale,redPages} from './BerserkerAtlas';
+import {enchant} from './Sorcery';
 export type Art = Record<string, HTMLImageElement>;
 const gold = '#f6d591', ink = '#0c1426', ivory = '#ffefd0', gray = '#c9d5e3', pi = Math.PI, tau = 2 * pi;
 const serif = '"Songti SC","STSong","Noto Serif CJK SC","SimSun",serif';
@@ -134,19 +139,27 @@ export class Paint {
         c.restore();
     }
     icon(id: number, x: number, y: number, s: number, round = false) {
-        const c=this.ctx, sheet=this.img['ui'+Math.floor(id/20)],w=sheet.width/5,h=sheet.height/4;
+        const c=this.ctx;
         c.save();
         if (round)
             this.oval(x + s / 2, y + s / 2, s / 2, s / 2, ink);
         else
             this.box(x, y, s, s, ink, gold, 6);
         c.clip();
-        c.drawImage(sheet,id%5*w+5,Math.floor(id%20/5)*h+5,w-10,h-10,x,y,s,s);
+        if(id===sunId)sunIcon(c,x,y,s);
+        else {
+            const sheet=this.img['ui'+Math.floor(id/20)],w=sheet.width/5,h=sheet.height/4;
+            c.drawImage(sheet,id%5*w+5,Math.floor(id%20/5)*h+5,w-10,h-10,x,y,s,s);
+        }
         c.restore();
         if (round)
             this.oval(x + s / 2, y + s / 2, s / 2, s / 2, null, gold, 2);
         else
             this.box(x, y, s, s, null, gold, 6);
+    }
+    private fighter(id:number,st:Pose & {portrait?:boolean}) {
+        if(id===2)lion(this.ctx,this.img,st);
+        else castHero(this.ctx,this.img,id,st);
     }
     portrait(id: number, x: number, y: number, w: number, h: number, zoom = 1) {
         const c = this.ctx, k = h/70*zoom;
@@ -155,9 +168,11 @@ export class Paint {
         c.rect(x, y, w, h);
         c.clip();
         this.light(x + w * .5, y + h * .51, w * .88, heroes[id].tint + '9a');
-        c.translate(x+w*.48,y+h*.39+131*k);
+        const face=[16,6,11,5,11,13,15,11,11,5,14,13][id];
+        const eye=[144,144,151,140,136,145,136,136,141,135,133,125][id];
+        c.translate(x+w*.49-face*k,y+h*.4+eye*k);
         c.scale(k,k);
-        puppet(c,this.img,id,{action:'idle',phase:0,time:0,fx:false,portrait:true});
+        this.fighter(id,{action:'idle',phase:0,time:0,fx:false,portrait:true});
         c.restore();
     }
     motes(n: number, col: string, t: number, shift = 0) {
@@ -172,7 +187,6 @@ export class Paint {
         }
         c.restore();
     }
-    private roadMixer=new PoseMixer();
     private roadScenery(){
         const c=this.ctx,g=this.game,w=g.world,t=g.time,v=this.v,cam=w.cam;
         const lo=cam+v.x,hi=lo+v.w;
@@ -289,8 +303,8 @@ export class Paint {
         stamp(c,this.img,154,px,py,117,31,0,.94);
         const stride=w.stride%1,phase=air?clamp((595-w.lift)/1190,0,1):run?stride:t/2.4%1;
         c.save();c.translate(px,py-w.height);c.scale(w.zoom*w.face,w.zoom);
-        puppet(c,this.img,s.hero,{action:air?'jump':run?'run':'idle',time:t,phase,speed:air?0:w.speed,
-            stride,airborne:air?phase:-1,skeleton:g.bones},this.roadMixer);
+        this.fighter(s.hero,{action:air?'jump':run?'run':'idle',time:t,phase,speed:air?0:w.speed,
+            stride,airborne:air?phase:-1});
         c.restore();
         const marker=py-w.height-189*w.zoom*heroScale[s.hero]+Math.sin(t*3)*3;
         this.poly([px-9,marker,px,marker+10,px+9,marker,px,marker+3],'#b4fffa','#14546b',1.4);
@@ -391,7 +405,7 @@ export class Paint {
         this.light(227,348,178,h.tint+'37');
         this.oval(230,468,100,13,'#010418b0',h.tint+'44');
         c.save();c.translate(230,467);c.scale(1.46,1.46);
-        puppet(c,this.img,j,{action:'idle',phase:t%2.4/2.4,time:t,fx:false});c.restore();
+        this.fighter(j,{action:'idle',phase:t%2.4/2.4,time:t,fx:false});c.restore();
         [0,1,2,3,4,6,5,7,8,9].forEach((n,i)=>{
             const x=i<5?58:350,y=182+67*(i%5),worn=row[n],col=worn<0?'#5d6f8b':tones[quality(worn)];
             let k=worn>=0?quality(worn):0;
@@ -523,7 +537,7 @@ export class Paint {
         this.light(288,385,222,heroes[id].tint+'68');
         stamp(c,this.img,154,287,537,272,61,0,.99);
         c.translate(285,539);c.scale(1.84,1.84);
-        puppet(c,this.img,id,{action:'idle',phase:t/2.4%1,time:t,fx:false});c.restore();
+        this.fighter(id,{action:'idle',phase:t/2.4%1,time:t,fx:false});c.restore();
         this.txt(heroes[id].name,285,583,32,ivory,'center',850,true);
         this.txt(heroes[id].kind,285,617,16,heroes[id].tint,'center',650);
         const width=665/ids.length;
@@ -633,7 +647,7 @@ export class Paint {
         c.globalAlpha = clamp(1 - g.intro * 3, 0, 1);
         const scale=2.5; // Same camera for all twelve classes.
         c.scale(scale,scale);
-        puppet(c,this.img,id,{action:'idle',phase:t%2.4/2.4,time:t,skeleton:g.bones});
+        this.fighter(id,{action:'idle',phase:t%2.4/2.4,time:t,skeleton:g.bones});
         c.restore();
         this.light(553, 573, 94, h.tint + '28');
         // Guild crest
@@ -657,11 +671,11 @@ export class Paint {
         this.txt(st.atk, 234, 344, 25, ivory, 'left', 700, true);
         this.line(29, 379, 276);
         h.skills.forEach(([name,icon],i)=>{
-            const x=39+i*55,r=s.skills[id][i];
+            const x=39+i*(h.skills.length===6?46:55),r=s.skills[id][i];
             c.save();c.globalAlpha=r?1:.34;this.icon(icon,x,397,46,true);c.restore();
             this.oval(x+23,420,23,23,null,r?gold:'#697284',1.3);
             this.txt(keyFor(s,i),x+23,459,15,r?ivory:gray,'center',750);
-            if(this.reg('book',x,394,52,80))this.txt(name,164,486,16,gold,'center',700);
+            if(this.reg('book',x,394,h.skills.length===6?46:52,80))this.txt(name,164,486,16,gold,'center',700);
         });
         this.button('book',39,501,255,48,'战技研习  H    ·    '+points(s)+' 点',points(s)>0,18);
         this.line(27, 566, 284);
@@ -673,7 +687,7 @@ export class Paint {
         this.button('gear',365,68,145,44,'装备   U',false,18);
         this.button('epics',522,68,181,44,'史诗讨伐   L',false,18);
         this.line(397, 641, 286);
-        this.button('bones',349,650,110,44,g.bones?'隐藏  B':'骨架  B',false,16);
+        this.button('bones',349,650,110,44,g.bones?'隐藏  B':'敌骨架  B',false,16);
         this.button('practice',470,650,116,44,'训练场  G',false,16);
         this.button('relic',597,650,130,44,'遗物符文 J',s.relics.some(Boolean)&&!s.kits[id].length,16);
         // Selection rail
@@ -775,34 +789,39 @@ export class Paint {
         this.line(52,105,1176);
         const labels=['壹','贰','叁','肆','伍']
         this.light(203,350,262,h.tint+'33');
-        const k=Math.max(0,g.bookRow),phase=(t%2)/1.22;
-        c.save();c.translate(185,514);c.scale(1.76,1.76);
-        puppet(c,this.img,s.hero,{action:phase>=1?'idle':('skill'+(k+1)) as Action,phase:phase%1,time:t,skeleton:g.bones})
+        const k=Math.max(0,g.bookRow),sun=h.skills[k][1]===sunId,phase=(t%2)/(sun?duration.skill6:1.22);
+        const scale=sun?.76:s.hero===2?1.24:1.38;
+        c.save()
+        if(sun){c.beginPath();c.rect(25,112,335,420);c.clip()}
+        c.translate(sun?106:s.hero===2?148:185,514);c.scale(scale,scale);
+        this.fighter(s.hero,{action:phase>=1?'idle':('skill'+(k+1)) as Action,phase:phase%1,time:t,skeleton:g.bones})
+        if(sun)sunPreview(c,phase,211);
         c.restore();
         this.txt('演示  /  '+h.skills[k][0],197,552,21,gold,'center',750,true);
         this.button('practice',66,598,261,61,'训练场   Enter',true,23);
         h.skills.forEach(([name,icon,,kind,desc],i)=>{
-            const y=123+i*91,r=s.skills[s.hero][i],x=369,cd=skillTime(s,i,r);
-            this.box(x,y,855,81,i===k?'#20314eeb':'#0b1629e1',i===k?'#b69765':'#495269',6);
-            this.rect(x+3,y+9,3,63,spells[s.hero*5+i].main);
-            this.icon(icon,x+15,y+12,56);
-            this.txt(keyFor(s,i),x+20,y+60,16,ivory,'center',850);
+            const step=bookStep(s.hero),y=123+i*step,r=s.skills[s.hero][i],x=369,cd=skillTime(s,i,r);
+            const compact=step<91;
+            this.box(x,y,855,step-10,i===k?'#20314eeb':'#0b1629e1',i===k?'#b69765':'#495269',6);
+            this.rect(x+3,y+9,3,step-28,icon===sunId?'#ffdc63':spells[icon].main);
+            this.icon(icon,x+15,y+(compact?5:12),56);
+            this.txt(keyFor(s,i),x+20,y+(compact?53:60),16,ivory,'center',850);
             this.txt(name,x+89,y+25,22,ivory,'left',750,true);
-            this.txt(['起手','进阶','连携','强攻','终结'][i],x+263,y+25,15,h.tint,'left',690);
-            this.txt(desc,x+89,y+56,16,gray);
+            this.txt(['起手','进阶','连携','强攻','终结','奥义'][i],x+263,y+25,15,h.tint,'left',690);
+            this.txt(desc,x+89,y+(compact?49:56),16,gray);
             for(let j=0;j<3;j++)this.diamond(x+465+j*19,y+25,6,j<r?gold:'#495872');
             const unlock=skillLevels[i][r],locked=r<3&&st.lv<unlock;
-            this.txt(r?labels[r-1]+' 阶':'未习得',x+484,y+56,15,r?gold:gray,'center');
+            this.txt(r?labels[r-1]+' 阶':'未习得',x+484,y+(compact?49:56),15,r?gold:gray,'center');
             this.txt(cd+' 秒',x+611,y+25,18,h.tint,'center',700);
-            this.txt('Lv. '+skillLevels[i][0]+' 习得',x+611,y+55,14,gray,'center');
-            if(locked)this.txt('Lv. '+unlock+(r?' 升阶':' 解锁'),x+765,y+40,16,'#afbcd1','center',650);
-            else if(r<3)this.button('learn'+i,x+689,y+16,149,49,(r?'强化':'学习')+'   '+(i+1),points(s)>0,18);
-            else this.txt('已精通',x+765,y+40,19,gold,'center',650);
+            this.txt('Lv. '+skillLevels[i][0]+' 习得',x+611,y+(compact?49:55),14,gray,'center');
+            if(locked)this.txt('Lv. '+unlock+(r?' 升阶':' 解锁'),x+765,y+(step-10)/2,16,'#afbcd1','center',650);
+            else if(r<3)this.button('learn'+i,x+689,y+(step-59)/2,149,49,(r?'强化':'学习')+'   '+(i+1),points(s)>0,18);
+            else this.txt('已精通',x+765,y+(step-10)/2,19,gold,'center',650);
         });
         this.button('resetSkills',1054,592,170,43,'重置技能点',false,16);
         this.button('resetBar',1054,645,170,43,'恢复默认键位',false,16);
         this.txt('每升 3 级获得 1 点。升阶使战技伤害提高 12%，冷却缩短 4%。',373,611,17,ivory);
-        this.txt('鼠标移到战技上，按下方字母换键。数字 1 – 5 分配技能点。',373,646,16,gray);
+        this.txt('鼠标移到战技上，按下方字母换键。数字 1 – '+h.skills.length+' 分配技能点。',373,646,16,gray);
         keysPC.forEach((letter,i)=>{
             const x=374+i*52+(i>=6?20:0),skill=s.bars[s.hero][i],on=skill===g.bookRow&&skill>=0;
             this.box(x,667,46,32,skill<0?'#081426':on?'#563c1d':'#203653',on?gold:skill<0?'#33455d':'#61869f',5);
@@ -941,7 +960,22 @@ export class Paint {
         this.txt('方向键选遗物    Enter 装卸    R 装卸符文',54,692,16,gray);
         this.txt((awakened(s)?'共鸣已激活':'同列两枚激活')+'    ·    '+echoes[s.hero],1224,692,17,awakened(s)?gold:ivory,'right',700);
     }
-    private mixers=new WeakMap<Battle,PoseMixer>();
+    // Standalone cel playback. Only the baked palm and tip sockets are
+    // needed for the sword streaks. No joints or pose mixer on this path.
+    private redCel(st:Pose){
+        const seq=redAtlas[redClip(st)],count=seq.length;
+        const frame=(p:number)=>seq[clamp(Math.floor(p*count),0,count-1)];
+        const index=clamp(Math.floor(redPhase(st)*count),0,count-1);
+        const [page,x,y,w,h,dx,dy]=seq[index],c=this.ctx;
+        const sockets=(p:number)=>{
+            const f=frame(p);
+            return {grip:{x:f[7],y:f[8]},tip:{x:f[9],y:f[10]}};
+        };
+        const weapon=sockets(redPhase(st));
+        enchant(c,2,st,weapon,false,this.img,sockets);
+        c.drawImage(this.img[redPages[page]],x,y,w,h,dx,dy,w/redScale,h/redScale);
+        enchant(c,2,st,weapon,true,this.img,sockets);
+    }
     hero(b: Battle) {
         const c = this.ctx, id = b.save.hero, air = b.ground < 0;
         const stride = b.stride/tau%1, airborne=air?clamp((b.vy+824)/1740,0,1):-1;
@@ -968,9 +1002,12 @@ export class Paint {
             c.restore();
         }
         c.scale(battleZoom,battleZoom);
-        if(!this.mixers.has(b))this.mixers.set(b,new PoseMixer());
-        puppet(c,this.img,id,{action,phase,time:b.time,speed:air?0:b.run,stride,airborne,
-            land:b.landing,injury:clamp(b.hurt/.17,0,1),variant:b.chain,skeleton:this.game.bones,fx:true},this.mixers.get(b));
+        const pose:Pose={action,phase,time:b.time,speed:air?0:b.run,stride,airborne,
+            land:b.landing,injury:clamp(b.hurt/.17,0,1),variant:id===2?b.bladePose:b.chain,skeleton:this.game.bones,fx:true};
+        if(id===2){
+            if(this.game.redFrames&&this.game.redReady)this.redCel(pose);
+            else lion(c,this.img,pose);
+        }else this.fighter(id,pose);
         c.restore();
     }
     private roomBackdrop(b:Battle,cam:number){
@@ -1459,7 +1496,8 @@ export class Paint {
             c.save();
             c.translate(s.x,s.y);
             c.rotate(Math.atan2(s.vy,s.vx));
-            projectile(c,this.img,s.channel,s.r,t,s.kind==='wave',g.save.hero);
+            if(s.sun)sunShot(c,s.sun.elapsed/s.sun.duration);
+            else projectile(c,this.img,s.channel,s.r,t,s.kind==='wave',g.save.hero);
             c.restore();
         }
         for (const f of b.fx) {
@@ -1468,7 +1506,9 @@ export class Paint {
             c.save();
             c.globalAlpha=Math.min(1,k*2.4);
             c.translate(x,y);
-            if(kind==='signature'||kind==='landmark'||kind==='slipstream'){
+            if(kind==='solarBurst')sunBurst(c,p);
+            else if(kind==='solarBolt')sunBolt(c,p,dx);
+            else if(kind==='signature'||kind==='landmark'||kind==='slipstream'){
                 if(kind==='slipstream'){c.globalAlpha*=.36;c.scale(1.22,.66)}
                 impact(c,this.img,dx,p,r,dy,kind==='landmark'?label:'',kind==='slipstream')
             }else if(kind==='field')field(c,this.img,dx,p,r,dy)
@@ -1656,6 +1696,14 @@ export class Paint {
         const footer=b.chambers?585:563;
         this.rect(v.x,footer,v.w,H-footer-v.y,this.grad(0,footer,0,H-footer,'#04081200','#030919e8'));
         if(b.training){
+            if(g.party){
+                this.button('partyPrev',966,144,50,40,'‹',false,24);
+                this.button('partyNext',1023,144,227,40,heroes[s.hero].name+'    换职业 Tab  ›',false,17);
+            }
+            if(s.hero===2){
+                const mode=!g.redFrames?'单手巨剑':g.redReady?'双手旧版':'加载旧版中';
+                this.txt(mode+'    /    F6 切换',30,139,17,ivory,'left',650,true);
+            }
             this.button('opponent-',29,171,45,38,'‹',false,24);
             this.button('opponent+',261,171,45,38,'›',false,24);
             this.txt(enemyName(g.target),167,191,18,ivory,'center',750,true);
@@ -1727,7 +1775,7 @@ export class Paint {
             const rows = [
                 ['移动',s.platform?'← → 移动，C 或空格跳跃，↓ 进入秘境':'方向键移动，C 或空格跳跃，清场后按 Enter 前进'],
                 ['战斗','按住 X 普攻，按 O 切换自动普攻，空中按 V 坠焰'],
-                ['战技','Q W E R T Y 和 A S D F G 共 11 格，初始预留 6 格'],
+                ['战技','Q W E R T Y 和 A S D F G 共 11 格，龙骑士默认 Y 为阳光枪'],
                 ['换键','营地按 H，鼠标移到战技上，按目标技能键'],
                 ['破阵',s.platform?'清场后落到符印上，靠近晶壁按 X 击碎':'踩蓝色机关停止陷阱，首领房踩金色符印解封'],
                 ['探索',s.platform?'M 选副本，跳上楼台点灯，关闭机关并获得护盾':'H 喝药，清理精英房补药，物资库可刷材料'],

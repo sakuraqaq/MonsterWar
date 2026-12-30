@@ -1,3 +1,5 @@
+import {sunId,sunRelease,sunStrikes,sunGrip,sunFlightTime,sunRadius} from './Sunlance';
+import {cleaveContact,artContact} from './Berserker';
 import {roomMap,roomTitles,doorway,roomView,platePosition,limitX,limitLane,firstWall,detour} from './Rooms';
 import {buildDistrict} from './Architecture';
 import {entryLevel,rankLimit,skillScale,armorAt,throughput,encounters,recovery} from './Dungeons';
@@ -6,7 +8,7 @@ import {epicReady,rollGear,itemName,quality,tones,codeFor,materialDrop,materials
 import {beastBones} from './Beasts';
 import {modeFor,moveOf,windTime,reach} from './Tactics';
 import {SkillKey,slotKeys,skillTime,resonates,vaultCourse,powerUse,canDoubleJump,hasPower,hasVault,portals,vaultIndex,awakened} from './Content';
-import {battleZoom,heroScale,strideLength,bowRelease,volleyRelease,volleyStep} from './Tracks';
+import {battleZoom,heroScale,strideLength,duration,bowRelease,volleyRelease,volleyStep} from './Tracks';
 import { course, Save, heroes, stats, clamp, enemyName, regionId, colors, W, ClassDef } from './Content';
 export type Command = 'up'|'down'|'left' | 'right' | 'jump' | 'atk' | SkillKey;
 export type Input = Partial<Record<Command, boolean>>;
@@ -50,6 +52,7 @@ type Foe = {
     burn: number; mark:number; launch:number; gait:number; pace:number;
 };
 type Shot = { channel: number; lane?:number;
+    sun?:{fromX:number;fromY:number;fromLane:number;toX:number;toY:number;floor:number;elapsed:number;duration:number};
     depth:number; depthRate:number; targetDepth:number;
     x: number;
     y: number;
@@ -159,7 +162,7 @@ export class Battle {
     travel(to:number){
         const c=this.chamber,path=this.chambers,door=c?.doors.find(d=>d.to===to);
         if(!path||!c?.cleared||!door||this.finished||this.time<this.unlockedAt+.23)return;
-        this.room=to;this.disabled=false;this.diving=false;this.bowLock=0;
+        this.room=to;this.bladeUntil=-1;this.disabled=false;this.diving=false;this.bowLock=0;
         this.queue=[];this.fx=[];this.shots=[];this.hazards=[];
         const dst=path.cells[to],entry=doorway(path.cells,to,dst.doors.find(d=>path.cells[d.to]===c)!);
         this.map.length=this.map.decks[0].w=dst.width;
@@ -279,13 +282,13 @@ export class Battle {
     guard = 0;
     inv = 0;
     hurt = 0;
-    cool = [0,0,0,0,0];
+    cool:number[];
     room=0; reflect=0; snare=0; landing=0;
     combo=0; chainTime=0; castUntil=0;
     pending=-1; bufferedUntil=0;
     get veteran(){return !this.training&&this.save.veteran}
     get training(){return this.practice!==0}
-    rank(i:number){return this.training?3:Math.min(this.save.skills[this.save.hero][i],rankLimit(this.st.lv,i))}
+    rank(i:number){return this.training?3:Math.min(this.save.skills[this.save.hero][i]??0,rankLimit(this.st.lv,i))}
     get dungeon(){return dungeonId(this.stage,this.vault)}
     get minLevel(){return this.epic?50:entryLevel(this.dungeon)}
     get armor(){return this.training?0:armorAt(this.minLevel)}
@@ -357,9 +360,12 @@ export class Battle {
     bowLock = 0;
     poseStart = -10;
     poseDuration = .48;
-    lastPose: 'attack'|'skill1'|'skill2'|'skill3'|'skill4'|'skill5' = 'attack';
+    lastPose: 'attack'|'skill1'|'skill2'|'skill3'|'skill4'|'skill5'|'skill6' = 'attack';
     swing = 0;
     chain = 0;
+    // A missed swing can flow into the next pose without awarding combo damage.
+    bladePose = 1;
+    private bladeUntil = -1;
     buff = 0;
     rage = false;
     spin = 0;
@@ -411,6 +417,7 @@ export class Battle {
         this.sealed=!this.chambers&&vault&&this.region>0;
         if(this.kit.includes(1))this.guard=Math.round(this.st.hp*.18);
         this.cfg = heroes[save.hero];
+        this.cool=this.cfg.skills.map(()=>0);
         this.x = this.map.arena ? 255 : 165;
         this.hp = this.st.hp;
         this.y = this.map.decks[0].y;
@@ -505,7 +512,7 @@ export class Battle {
         if (!this.active(m)||m.hp <= 0 || this.finished)
             return;
         if(this.chambers)this.alert(m);
-        const cast=this.channel>=0&&this.channel<60;
+        const cast=this.channel>=0&&(this.channel<60||this.channel===sunId);
         if(this.rule===6&&m===this.captain){
             const facing=(this.x-m.x)*m.face>=0;
             if(m.wind>0&&cast)mult*=1.65;
@@ -518,13 +525,13 @@ export class Battle {
         const kit=this.kit;
         if(kit.includes(0)&&this.combo>=5)mult*=1.15;
         if(kit.includes(8)&&m.hp<m.max*.35)mult*=1.25;
-        if(this.channel>=0&&this.channel<60){
-            const i=this.channel%5;
+        if(cast){
+            const i=this.channel===sunId?5:this.channel%5;
             mult*=skillScale[i]*(1+Math.max(0,this.rank(i)-1)*.12);
             if(kit.includes(11))mult*=1.16;
             if(resonates(kit,3))mult*=1.12;
         }
-        const gear=this.st.gear,job=this.save.hero,legend=gear.full===4,skill=this.channel>=0&&this.channel<60;
+        const gear=this.st.gear,job=this.save.hero,legend=gear.full===4,skill=cast;
         let chance=(kit.includes(4)?.20:.13)+gear.crit/100,critical=1.65;
         if(gear.full){
             switch(job){
@@ -612,7 +619,7 @@ export class Battle {
                     if(quality(drop)>=3)this.sfx('star');
                 }
             }
-            if(kit.includes(3))for(let j=0;j<5;j++)this.cool[j]=Math.max(0,this.cool[j]-.6);
+            if(kit.includes(3))for(let j=0;j<this.cool.length;j++)this.cool[j]=Math.max(0,this.cool[j]-.6);
 
             if(!this.chambers&&m.elite&&!this.barrier&&!m.boss){
                 this.announce(this.warden?'封锁解除  ·  前往下一道关隘':'精英已击败  ·  进入光门');
@@ -674,18 +681,27 @@ export class Battle {
             this.poseDuration = [4,5].includes(this.save.hero)?this.attack:Math.min(.51,this.attack);
         }
         this.chain = this.chainTime<=0?1:(this.chain + 1) % 3;
+        if(this.save.hero===2){
+            this.bladePose=this.chainTime>0?this.chain:this.time<this.bladeUntil?(this.bladePose+1)%3:1;
+            this.bladeUntil=this.time+this.attack+.43;
+        }
         const facing = this.face, chain = this.chain;
         const bow=[4,5].includes(this.save.hero);
         this.speak();
-        if (bow) {
+        const start=this.poseStart;
+        if(this.save.hero===2){
+            const sound=this.bladePose===2?'slash2':'cleave';
+            this.after(this.poseDuration*.28,()=>{
+                if(this.lastPose==='attack'&&start===this.poseStart)this.sfx(sound);
+            });
+        }else if (bow) {
             this.bowLock=this.time+this.attack*.71;
             this.sfx('draw');
         } else {
             const id=this.save.hero;
-            this.sfx(id>=9?'orb':id===2||id===7?'cleave':id>=6?'thrust':'slash'+this.chain);
+            this.sfx(id>=9?'orb':id===7?'cleave':id>=6?'thrust':'slash'+this.chain);
         }
-        const start=this.poseStart;
-        this.after(bow?this.attack*bowRelease:this.poseDuration*(this.save.hero===2?.39:.35), () => {
+        this.after(bow?this.attack*bowRelease:this.poseDuration*(this.save.hero===2?cleaveContact:.35), () => {
             if(start!==this.poseStart||this.lastPose!=='attack')return;
             if(this.sealed&&this.region===1&&this.wall-this.x<=156&&hasPower(this.save,1))this.breakWall();
             const bonus=resonates(this.kit,2)?1.12:1;
@@ -695,7 +711,7 @@ export class Battle {
             else {
                 const big = chain === 0;
                 const thrust = [6, 8].includes(this.save.hero);
-                this.effect(thrust ? 'thrust' : 'arc', this.x + facing * 17, this.y - 73*this.stature, thrust ? 206 : big ? 144 : 121, cfg.tint, .28, facing, chain === 2 ? -1 : 1);
+                if(this.save.hero!==2)this.effect(thrust ? 'thrust' : 'arc', this.x + facing * 17, this.y - 73*this.stature, thrust ? 206 : big ? 144 : 121, cfg.tint, .28, facing, chain === 2 ? -1 : 1);
                 for (const f of this.near(cfg.range + 24))
                     if ((!this.chambers||!this.covered(f)&&Math.abs(f.lane-this.lane)<(big?80:56))&&((f.x-this.x)*facing>=-48||big||f===m))
                         this.hit(f, (big ? .79 : .54)*bonus);
@@ -703,7 +719,8 @@ export class Battle {
         });
     }
     skill(index:number) {
-        this.withSource(this.save.hero*5+index,()=>this.castSkill(index));
+        const skill=this.cfg.skills[index];
+        if(skill)this.withSource(skill[1],()=>this.castSkill(index));
     }
     private castSkill(index: number) {
         if(!this.rank(index)){this.announce('尚未习得  ·  在战技研习中学习');return}
@@ -724,27 +741,30 @@ export class Battle {
         this.cool[index]=this.training?1.25:skillTime(this.save,index,this.rank(index));
         this.pending=-1;
         this.swing = .32;
-        this.lastPose = (['skill1','skill2','skill3','skill4','skill5'] as const)[index];
+        this.lastPose = (['skill1','skill2','skill3','skill4','skill5','skill6'] as const)[index];
         this.poseStart = this.time;
-        this.poseDuration = [.74,.95,.68,.79,1.06][index];
-        if(index<2){this.speak(index);this.sfx('cast_'+kind)}
+        this.poseDuration = duration[this.lastPose];
+        if(kind==='sunlance'){this.speak();this.sfx('cast_holy')}
+        else if(index<2){this.speak(index);this.sfx('cast_'+kind)}
         else {this.speak();this.sfx('cast_'+this.cfg.skills[index===3?1:0][3])}
         this.sparks(this.x, this.y - 65*this.stature, c, 18);
-        const list = this.near(680), m = list[0];
+        const list=this.near(kind==='sunlance'?780:680);
+        const m=kind==='sunlance'?list.find(f=>!this.covered(f)):list[0];
         if (m)
             this.face = Math.sign(m.x - this.x) || 1;
         const x = this.x, y = this.y - 66*this.stature;
         this.text(x, y - 91*this.stature, title, '#fff3be', 21);
         if (['guard', 'ward', 'heal', 'rage', 'wind'].includes(kind))
             this.effect('aura', x, this.y, 83, kind === 'heal' ? '#a8ffcc' : c, .81);
-        if (kind === 'quake' || kind === 'cut')
+        if (kind === 'cut')
             this.effect('arc', x, y, 167, c, .37, this.face, 1);
         if([4,5].includes(this.save.hero))this.bowLock=this.time+this.poseDuration;
-        const cast=(kind==='volley'?volleyRelease:kind==='ice'||([4,5].includes(this.save.hero)&&index>=2)?bowRelease:.355)*this.poseDuration;
-        this.castUntil=this.time+cast+.048;
+        const cast=(kind==='sunlance'?sunRelease:kind==='volley'?volleyRelease:kind==='ice'||([4,5].includes(this.save.hero)&&index>=2)?bowRelease:artContact)*this.poseDuration;
+        this.castUntil=this.time+cast+(kind==='sunlance'?.19:.048);
         const start=this.poseStart;
         this.after(cast, () => {
             if(this.poseStart!==start)return;
+            if(kind==='sunlance'){this.throwSun();return}
             if(index>=2){this.technique(kind,index);return}
             const area = (radius: number, mul: number, stun = 0) => {
                 this.effect('field',this.x,this.y-60,radius,c,.38,this.channel,this.face);
@@ -924,12 +944,12 @@ export class Battle {
                 bolt(f,2.15+(j===2?3.6*(1-f.hp/f.max):0));
                 this.effect('holy',f.x,f.y,142,c,.44);
             });break;
-            case 'scythe':this.effect('arc',x,y,226,c,.42,dir,-1);
+            case 'scythe':
                 for(const f of current(295)){pull(f,x+dir*75);strike(f,2.6,.42);this.heal(this.st.hp*.06)}break;
             case 'execute':if(first&&Math.abs(first.x-x)<290){
                 strike(first,first.hp<first.max*.32?8.2:3.6,.45);
                 if(!first.hp)this.cool[index]=0;
-            } this.effect('arc',x,y,203,c,.35,dir,1);break;
+            } break;
             case 'rupture':series(5,.126,j=>pulse(x+dir*(65+j*90),y+47,129,2.8,'eruption',.25,true));break;
             case 'mirror':this.fire('blade',2.8,0,c,32,true);this.after(.68,()=>pulse(target,y,146,1.9,'eruption'));break;
             case 'prison':for(const f of current(480))pull(f,target);
@@ -972,6 +992,53 @@ export class Battle {
             case 'phoenix':for(const f of current()){if(f.burn>0)this.heal(this.st.hp*.11);strike(f,6.4,.64,true);this.effect('field',f.x,f.y-50,164,c,.61,this.channel,dir)}
                 this.fire('breath',1.35,0,c,65,true);break;
         }
+    }
+    // Commit the trajectory when the gauntlet opens. Height in the drawing
+    // and depth on the walkable floor are separate, including during jumps.
+    private throwSun(){
+        const dir=this.face, scale=battleZoom*this.stature;
+        const m=this.near(780).find(f=>(f.x-this.x)*dir>=-26&&!this.covered(f));
+        const toX=m?.x??clamp(this.x+dir*584,15,this.map.length-15);
+        const floor=m?.y??(this.chambers?this.lane:this.map.decks[this.ground]?.y??this.map.decks[this.safeDeck]?.y??this.y);
+        const toY=floor-(m?m.height*.38:0);
+        const fromX=this.x+dir*Math.min(sunGrip[0]*scale,Math.abs(toX-this.x)*.6);
+        const fromY=this.y+sunGrip[1]*scale;
+        const time=sunFlightTime(Math.hypot(toX-fromX,toY-fromY));
+        this.sfx('cast_lance');
+        this.shoot(fromX,fromY,Math.atan2(toY-fromY,toX-fromX),1,3.1,'#ffdc63','sunlance',18);
+        const shot=this.shots[this.shots.length-1];
+        shot.targetDepth=m?.lane??this.lane;
+        shot.sun={fromX,fromY,fromLane:this.lane,toX,toY,floor,elapsed:0,duration:time};
+        if(this.chamber&&firstWall(this.chamber.obstacles,this.x,this.lane,fromX,this.lane)){
+            shot.x=this.x;shot.y=fromY;shot.sun.fromX=this.x;
+        }
+    }
+    private advanceSun(s:Shot,dt:number){
+        const a=s.sun!;
+        const t=Math.min(1,(a.elapsed+=dt)/a.duration);
+        const x=a.fromX+(a.toX-a.fromX)*t,y=a.fromY+(a.toY-a.fromY)*t;
+        const depth=a.fromLane+(s.targetDepth-a.fromLane)*t;
+        const wall=this.chamber&&firstWall(this.chamber.obstacles,s.x,s.depth,x,depth);
+        if(!wall&&t<1){s.x=x;s.y=y;s.depth=depth;return}
+        s.time=0;
+        const px=wall?s.x:x, py=wall?s.y:y, floor=wall?s.depth:a.floor, lane=wall?s.depth:depth;
+        this.withSource(s.channel,()=>{
+            const strike=(r:number,mul:number,stun:number)=>{
+                for(const f of this.foes){
+                    if(!this.active(f)||!f.hp)continue;
+                    if(this.chamber&&firstWall(this.chamber.obstacles,px,lane,f.x,f.lane))continue;
+                    const dy=this.chambers?(f.lane-lane)*1.8:f.y-floor;
+                    if(Math.hypot(f.x-px,dy)<r+(f.boss?45:0))this.hit(f,mul,stun);
+                }
+            };
+            this.effect('solarBurst',px,py,sunRadius,s.color,.44);
+            strike(106,s.damage,.48);
+            for(let i=0;i<sunStrikes.length;i++)this.after(sunStrikes[i],()=>{
+                this.effect('solarBolt',px,floor,sunRadius,s.color,.36,i);
+                if(i!==1)this.sfx(i===0?'cast_bolt':'crush');
+                strike(sunRadius,i===2?3.7:1.4,i===2?.9:.29);
+            });
+        });
     }
     press(key: Command) {
         if (this.finished)
@@ -1611,6 +1678,7 @@ export class Battle {
             this.normal(!!input.atk);
         this.foes.forEach(m => this.withSource(m.id+100,()=>this.ai(m, dt)));
         for (const s of this.shots) {
+            if(s.sun){this.advanceSun(s,dt);continue}
             s.time -= dt;
             const depth=s.depth+Math.sign(s.depthRate)*Math.min(Math.abs(s.targetDepth-s.depth),Math.abs(s.depthRate)*dt);
             if(this.chamber&&firstWall(this.chamber.obstacles,s.x,s.depth,s.x+s.vx*dt,depth)){

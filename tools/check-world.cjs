@@ -14,7 +14,7 @@ newGame()
 assert.equal(g.screen,'road')
 assert.deepEqual(baseJobs.map(i=>heroes[i].name),['剑士','长枪兵','魔法师','弓箭手'])
 assert.deepEqual(baseJobs.map(i=>branches(i).map(j=>heroes[j].name)),
-    [['狂战士','晶剑士','圣战士'],['枪姬','龙骑士'],['火焰女巫','神官'],['寒冰射手']])
+    [['狂战士','魔剑士','圣战士'],['枪姬','龙骑士'],['火焰女巫','神官'],['寒冰射手']])
 assert.equal(heroes.filter((_,i)=>unlockedJob(g.save,i)).length,4)
 assert.equal(residents.length,6)
 assert.equal(new Set(shops.slice(0,6).map(p=>residents[p.actor][0])).size,6)

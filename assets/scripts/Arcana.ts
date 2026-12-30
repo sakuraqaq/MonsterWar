@@ -145,8 +145,10 @@ export function spellCast(c:C,img:Art,ch:number,p:number,front:boolean,x:number,
   }
  }
  if(front===!!layer){
-  const size=.24+.64*q+.16*rise+.11*surge
-  let show=sat(p/release*1.45)*sat((1-u)*3.1)
+  const floorStrike=ch===10||ch===14
+  const bloom=floorStrike?full((p-release+.018)/.112):1
+  const size=(.24+.64*q+.16*rise+.11*surge)*(.62+.38*bloom)
+  let show=sat(p/release*1.45)*sat((1-u)*3.1)*bloom
   // The released projectile takes over from its hand-bound energy.
   if([0,7,17,19,22,25,27,29,30,41,52,55].includes(ch))show*=1-full(u/.36)
   if(ch===20)show*=1-full(u/.28)
@@ -296,8 +298,33 @@ export function field(c:C,img:Art,ch:number,p:number,r:number,dir:number){
   stamp(c,img,idx,0,0,l*1.29,l*1.26,-p*2.74,.71*fade)
  }else if(ch===48||ch===18){
   stamp(c,img,idx,0,-11,ch===48?154:279,201+45*f,0,.8*fade)
- }else if(ch===14||ch===29||ch===10||ch===37){
-  const ground=ch===14||ch===29?12:60
+ }else if(ch===10){
+  // Branch out from the sword impact. Separate fissures stay on the floor
+  // even at the maximum quake radius, leaving the torso and blade visible.
+  c.save();c.translate(0,60)
+  c.globalAlpha*=fade
+  const origin=108,extent=Math.min(r,290)
+  for(let i=0;i<12;i++){
+    const a=i*2.39996,dx=cos(a)*extent-origin,dy=sin(a)*54
+    c.beginPath();c.moveTo(origin,0)
+    for(let j=1;j<=8;j++){
+      const u=q*j/8
+      c.lineTo(origin+u*dx+10*sin(67*j+i)*q,u*dy+5*sin(j*3.3+i)*q)
+    }
+    c.lineWidth=4.4; c.strokeStyle='#451121'; c.stroke()
+    c.lineWidth=2.5; c.strokeStyle='#ec3710'; c.stroke()
+    c.lineWidth=.95; c.strokeStyle='#ffdd77'; c.stroke()
+  }
+  stamp(c,img,idx,origin,-18,132,98,0,.9*f)
+  stamp(c,img,149,origin,-14,88,88,0,.8*(1-p),true)
+  c.restore()
+ }else if(ch===14){
+  // Five advancing eruptions; grow each burst at its native aspect ratio.
+  const size=38+108*f
+  stamp(c,img,idx,0,12-size*.45,size,size,0,.89*fade)
+  stamp(c,img,149,0,-7,84,84,0,.67*fade,true)
+ }else if(ch===29||ch===37){
+  const ground=ch===29?12:60
   const h=Math.min(r*1.41,183)*(.48+.57*f)
   stamp(c,img,ch===29?45:idx,0,ground-h*.44,l*1.96,h,0,.91*fade)
   stamp(c,img,contact(ch),0,ground-32,l,102,0,fade*.62,true)

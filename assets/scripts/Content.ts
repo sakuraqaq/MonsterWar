@@ -2,9 +2,11 @@ import {roomMap} from './Rooms';
 import {entryLevel,baseCD,rankLimit,skillBudget,ladder,parentGate} from './Dungeons';
 import {newGear,readGear,gearPower,migrateEnhancement,enhancement,materialDrop,maxLevel} from './Gear';
 export const W = 1280, H = 720;
-export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'rig0', 'rig1', 'rig2', 'town', 'roads', 'gates', 'residents','equipment','artifact','legend','armory','landmarks','grove','quarry','forge','hive','barricades',
+export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'town', 'roads', 'gates', 'residents','equipment','artifact','legend','armory','landmarks','grove','quarry','forge','hive','barricades',
     'rookery','cistern','citadel','crypt','footings','flagstones','bluestone','ironstone','moonstone',
-    'rangerTowers','mineTowers','ironTowers'];
+    'rangerTowers','mineTowers','ironTowers',
+    'cast7Sun','lionIdle','lionRun','lionJump','lionCross','lionRise','lionCrush','lionQuake','lionRage','lionScythe','lionExecute','lionRupture',
+    ...[0,1,3,4,5,6,7,8,9,10,11].flatMap(i=>['cast'+i+'Body','cast'+i+'Arts'])];
 export const regions = ['幽影森林', '水晶矿脉', '熔核深渊', '遗落巢穴'];
 export const colors = ['#88ffd2', '#c1b1ff', '#ffa36f', '#f2c67e'];
 export const titles = [
@@ -42,7 +44,7 @@ export const heroes = [
     job('剑士', '近战 · 均衡', 360, 35, 158, .45, '#ba95ff', ['月弧斩', 0, baseCD[0], 'cut', '挥出一道穿透剑气'], ['守御反击', 1, baseCD[1], 'guard', '震晕近敌，获得护盾']),
     job('圣战士', '近战 · 守护', 385, 36, 164, .51, '#ffe396', ['圣光裁决', 5, baseCD[0], 'holy', '召唤圣光，打击并回血'], ['天羽庇护', 6, baseCD[1], 'ward', '恢复生命，短暂无敌']),
     job('狂战士', '近战 · 吸血', 365, 44, 167, .57, '#ff7853', ['裂地重劈', 10, baseCD[0], 'quake', '裂地猛击，震晕近敌'], ['血怒', 11, baseCD[1], 'rage', '攻速提升，攻击吸血']),
-    job('晶剑士', '近战 · 魔剑', 335, 36, 174, .49, '#b38aff', ['晶棱散射', 15, baseCD[0], 'crystal', '扇形射出五枚碎晶'], ['星芒剑阵', 16, baseCD[1], 'storm', '召唤持续追击的剑阵']),
+    job('魔剑士', '近战 · 魔剑', 335, 36, 174, .49, '#b38aff', ['晶棱散射', 15, baseCD[0], 'crystal', '扇形射出五枚碎晶'], ['星芒剑阵', 16, baseCD[1], 'storm', '召唤持续追击的剑阵']),
     job('弓箭手', '远程 · 速射', 278, 28, 530, .56, '#b5f4a4', ['连珠箭', 20, baseCD[0], 'volley', '向目标快速连射五箭'], ['疾风步', 21, baseCD[1], 'wind', '加速移动并提升攻速']),
     job('寒冰射手', '远程 · 控制', 288, 36, 545, .64, '#87e6ff', ['霜冻箭', 25, baseCD[0], 'ice', '冰箭穿透并冻结敌人'], ['凛冬风暴', 26, baseCD[1], 'blizzard', '降下持续减速的冰雨']),
     job('长枪兵', '近战 · 突刺', 340, 38, 203, .5, '#c9afff', ['破阵枪', 30, baseCD[0], 'pierce', '贯穿前方的敌人'], ['回旋枪舞', 31, baseCD[1], 'spin', '连续横扫身边敌人']),
@@ -61,7 +63,7 @@ export const techniques: Skill[][] = [
  [['后跃射',22,baseCD[2],'retreat','后跳拉开距离，连射三箭'],['猎人印记',23,baseCD[3],'mark','标记目标，四秒内增伤'],['暴雨箭幕',24,baseCD[4],'hail','向目标区域倾泻十二支箭']],
  [['裂冰矢',27,baseCD[2],'shatter','命中冻结的敌人追加冰爆'],['镜湖',28,baseCD[3],'lake','脚下生成持续冻结的冰阵'],['极光贯穿',29,baseCD[4],'aurora','贯穿前方并引发连锁冰刺']],
  [['登龙枪',32,baseCD[2],'vault','腾空挑枪，将附近敌人挑飞'],['缚阵',33,baseCD[3],'hook','将前方敌人钩回并定身'],['百骑破军',34,baseCD[4],'cavalry','六道枪芒逐次贯穿前方']],
- [['碎甲重踏',37,baseCD[2],'break','震地并让周围目标易伤'],['鳞返',38,baseCD[3],'reflect','格挡来袭弹体并反射'],['炎龙俯冲',39,baseCD[4],'dragon','突进并在落点引发龙炎']],
+ [['碎甲重踏',37,baseCD[2],'break','震地并让周围目标易伤'],['鳞返',38,baseCD[3],'reflect','格挡来袭弹体并反射'],['炎龙俯冲',39,baseCD[4],'dragon','突进并在落点引发龙炎'],['阳光枪',60,baseCD[5],'sunlance','投掷雷枪，落点引下三道范围闪电']],
  [['穿花',42,baseCD[2],'petal','闪身突刺，命中恢复生命'],['飞燕回锋',43,baseCD[3],'swallow','挑起近敌后再向下刺击'],['星河乱舞',44,baseCD[4],'galaxy','光枪追刺，最后一击贯穿']],
  [['引力井',47,baseCD[2],'well','持续吸引并灼伤周围敌人'],['相位迁移',48,baseCD[3],'phase','瞬移并在两端引爆奥术'],['雷暴核心',49,baseCD[4],'tempest','连续追踪雷击，击中则眩晕']],
  [['晨星',52,baseCD[2],'dawn','圣弹穿透，命中恢复生命'],['赐福',53,baseCD[3],'bless','加速普攻并持续恢复生命'],['圣域',54,baseCD[4],'sanctuary','圣环脉冲，造成伤害并叠盾']],
@@ -73,12 +75,17 @@ heroes.forEach((h,i)=>{
 export const keysPC=['Q','W','E','R','T','Y','A','S','D','F','G'] as const;
 export type SkillKey=Lowercase<typeof keysPC[number]>;
 export const slotKeys=keysPC.map(k=>k.toLowerCase() as SkillKey);
-export const defaultBar=()=>keysPC.map((_,i)=>i<5?i:-1);
+export const defaultBar=(job=0)=>keysPC.map((_,i)=>i<heroes[job].skills.length?i:-1);
+export const initialSkills=(job:number):number[]=>heroes[job].skills.map((_,i)=>i===0?1:0);
+export const bookStep=(job:number)=>heroes[job].skills.length>5?76:91;
 export const keyFor=(s:Save,skill:number)=>keysPC[s.bars[s.hero].indexOf(skill)];
-function readBar(value:unknown):number[]{
-    if(!Array.isArray(value)||value.length!==keysPC.length)return defaultBar();
-    const bar=Array.from(value,n=>Number.isInteger(n)&&n>=0&&n<5?n:-1);
-    return bar.filter(i=>i>=0).length===5&&[0,1,2,3,4].every(i=>bar.includes(i))?bar:defaultBar();
+function readBar(value:unknown,job:number):number[]{
+    if(!Array.isArray(value)||value.length!==keysPC.length)return defaultBar(job);
+    const count=heroes[job].skills.length;
+    const bar=Array.from(value,n=>Number.isInteger(n)&&n>=0&&n<count?n:-1);
+    // Keep all custom bindings from a five-skill save, including a previously occupied Y.
+    if(count===6&&!bar.includes(5))bar[bar[5]===-1?5:bar.indexOf(-1)]=5;
+    return bar.filter(i=>i>=0).length===count&&heroes[job].skills.every((_,i)=>bar.includes(i))?bar:defaultBar(job);
 }
 export const stageCode=(i:number)=>'Lv. '+entryLevel(i);
 export const regionId=(i:number)=>Math.floor(i/7);
@@ -99,8 +106,8 @@ export function fresh() {
         waypoints:range(9).map(()=>false),
         relics:range(12).map(()=>false),
         kits:range(12).map(():number[]=>[]),
-        bars:heroes.map(defaultBar),
-        hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(()=>[1,0,0,0,0]), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
+        bars:heroes.map((_,i)=>defaultBar(i)),
+        hero: 0, veteran: false, stage: 0, unlocked: 0, gold: 0, skills:range(12).map(initialSkills), xp: range(12).map(() => 0), rank: range(12).map(() => 0), auto: false, sound: true, musicOn: true, effectsOn: true, voicesOn: true };
 }
 export type Save = ReturnType<typeof fresh>;
 export const needed = (lv: number) => 60 + lv * 24;
@@ -118,7 +125,7 @@ export function stats(save:Save,id=save.hero){
     return { lv, xp, gear, hp: gear.hp+Math.round(h.hp * life * (1 + .075 * (lv - 1))), atk: gear.atk+Math.round(h.atk * (resonates(kit,0)?1.08:1) * (1 + .052 * (lv - 1))), rank };
 }
 export function points(save:Save){
- return Math.max(0,skillBudget(progress(save).lv)-save.skills[save.hero].reduce((a,b)=>a+b,0))
+ return Math.max(0,skillBudget(progress(save).lv,heroes[save.hero].skills.length)-save.skills[save.hero].reduce((a,b)=>a+b,0))
 }
 export const cooldown=(h:number,i:number,rank:number)=>+(baseCD[i]*(1-.04*Math.max(0,rank-1))).toFixed(1);
 // Each platform is specified in world space. Positive y points down.
@@ -373,10 +380,11 @@ export const roadsFor=(id:number)=>id>=22?vaultCourse(parentGate(id)):course(id)
 export function fitSkills(s:Save,j:number){
     const lv=progress(s,j).lv,ranks=s.skills[j];
     // Refund inaccessible ranks from old builds, keeping the first skill at all times.
-    let left=skillBudget(lv);
+    const count=heroes[j].skills.length;
+    let left=skillBudget(lv,count);
     ranks[0]=Math.max(1,ranks[0]);
-    for(let i=0;i<5;i++){
-        ranks[i]=Math.min(left,rankLimit(lv,i),ranks[i]);
+    for(let i=0;i<count;i++){
+        ranks[i]=Math.min(left,rankLimit(lv,i),ranks[i]??0);
         left-=ranks[i];
     }
 }
@@ -409,7 +417,7 @@ export function migrate(data:Partial<Save>&{stars?:number[]}):Save {
     // Only the oldest saves lack explicit clear flags. Drop the retired rating on load.
     const {stars,...current}=data;
     const s={...fresh(),...current};
-    s.bars=heroes.map((_,j)=>readBar(data.bars?.[j]));
+    s.bars=heroes.map((_,j)=>readBar(data.bars?.[j],j));
     s.gear=readGear(data.gear);
     if(!data.gear?.enhanced)migrateEnhancement(s.gear,s.rank);
     s.clearedVaults=range(9).map(n=>data.clearedVaults?.[n]===true||data.relics?.[Math.floor(n/3)*4+1+n%3]===true);

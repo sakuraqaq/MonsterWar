@@ -1,3 +1,33 @@
+PC 3.6.0　龙骑士阳光枪
+
+通过 TypeScript 与 13 组自动检查，覆盖 12 个职业的 61 个技能，包含 12 张龙骑士新动作。检查了保留原 T、旧存档 Y 占用、新技能升级和改键、十组地面与空中双向投掷、命中加三重落雷、范围伤害、掩体拦截和独立冷却。
+Creator 3.8.8 Web Desktop 构建显示 Finished，命令行退出码 36。macOS Chrome 实测独立训练入口与构建版的 Y 和 T，离线正式版与构建版复测按键更换、载入、副本和跳跃。图鉴检查朝向、开关特效、切换职业及动作帧。Windows 实机未测。
+
+PC 3.5.1　魔剑士更名与攻击武器修正
+
+使用 3.5.0 工程生成独立的 37 级测试存档，包含已完成的转职、强化至 +7 的职业武器、五个技能的学习进度以及改到 G 键的第一战技。3.5.1 读档显示魔剑士，等级、技能、转职、装备与键位一致。再次保存和读档通过。未读取实际玩家存档。
+
+五个职业共替换 52 张攻击整帧。134 个手动光效挂点都在人物可见像素 5 像素范围内。图鉴并排对比了 5 组修正前后的攻击帧，并抽查 12 个职业的三段普攻及五个战技，分别查看开启和关闭光效的画面。TypeScript 和 12 组 Node 检查通过，包含魔剑士转职和武器位置回归检查。
+
+Creator 3.8.8 构建 Web Desktop 显示 Finished，退出码 36。macOS 无头 Chrome 已复测离线版和构建版进副本、技能换键与重载、移动、空中攻击及 F6 切换。训练场逐个切换 12 个职业，确认移动、普攻、Q 出招和存档隔离。未进行 Windows 实机测试。
+
+PC 3.5.0　十二职业整帧动画
+
+TypeScript 严格检查和 12 组 Node 检查通过。check-cast 关闭角色骨骼求解和分肢绘制，检查 11 个新职业的图集边界、等比绘制、全部 583 张人物图、48,521 次单图绘制和弓手的出箭时刻。check-lion 继续覆盖红甲 66 张图和奔跑剑尖稳定性。共 649 张不同的人物图，部分动作共享同一张图。12 个职业可在临时训练版中循环切换，60 个技能均可触发相应姿势。
+
+macOS 无头 Chrome 已验证独立训练场逐职业换人、移动、普攻和 Q 出招，另检查鼠标换人、慢放、换对手、跳跃和本地进度隔离。图鉴已逐职业遍历 11 条动作，检查暂停、切换、朝向和逐帧循环。Cocos Creator 3.8.8 的 Web Desktop 构建显示 Finished，命令行退出码 36。离线正式版和 Cocos 构建均检查技能栏换键、重载、进入副本、移动出招、空中出招和红甲 F6 切换。Windows 显卡性能和真人操作手感尚未测试。
+
+PC 3.4.0　红甲狂战士单手巨剑
+
+TypeScript 严格检查和全部 11 组 Node 检查通过。check-lion 禁止角色关节求解和分肢绘制，检查了 11 组动作共 66 张含武器的整帧图。在 2662 次独立绘制和战斗绘制中，人物每次只取一块图，缩放保持原始宽高比。跑步六帧中，剑尖相对脚底锚点的水平极差为 1.42，垂直极差为 3.90，单位为游戏逻辑坐标。
+macOS 无头 Chrome 验证了独立训练场左右奔跑、普攻、慢放、Q W E R T、跳跃出招及临时存档隔离。Creator 3.8.8 Web Desktop 最终输出 Finished 和退出码 36。实际构建与常规单文件都验证了 F6 比较单手与双手整帧、移动出招、空中出招、技能换键和重载。Windows 实机性能未测。
+
+PC 3.3.0　狂战士双手握剑与整帧播放
+
+TypeScript 严格检查和十组 Node 检查通过。check-berserker 检查 4413 个姿势样本的握点、前臂与手掌长度、剑尖高度及动作切换。模拟按住 X，确认三段普攻在命中和挥空时均按顺序播放。禁用角色骨骼求解器后，整帧绘制路径读取 14 张图集的 364 帧，覆盖 11 组动作和刀光挂点。
+在 macOS 的无头 Chrome 中验证独立训练版、常规单文件和 Cocos Creator 3.8.8 Web Desktop 构建。独立训练验证 F6、Z、X、五个战技和移动起跳出招，退出后原有测试存档保持不变。常规版和 Cocos 构建均验证键位调整与重载、跳跃、攻击、狂战士图集载入、移动、Q、R 和切换播放方式。Creator 日志记录了 build-script 子进程的 SIGTERM 及最终 Finished，退出码 36。实际构建可正常进入游戏并通过上述浏览器检查。
+再次运行工程内的导出工具，364 个 PNG 文件和 clips.json 与交付素材逐字节一致。整帧模式未单独制作边跑边砍及空中出招的组合帧。未进行 Windows 真机性能与手感测试。
+
 PC 3.2.0　键盘操作与双排技能栏
 
 角色用方向键移动，按住 X 普攻，C 或空格跳跃。默认键位 Q W E R T 为五个职业战技，Y A S D F G 为空槽。按 H 进入战技研习，鼠标悬停战技并按目标字母可换键。各职业独立存储。营地 J 打开遗物与符文。战斗 O 切换自动普攻，空中 V 坠焰。取消战斗闪避、精准闪避及其反击加成。晶壁改用普通攻击打破。
@@ -65,7 +95,7 @@ PC 2.6.0 装备和史诗讨伐
 在独立无头 Chrome 中分别加载实际 Web Desktop 构建和 PC 单文件。新档走到 1-1，入场后记录秘境位置。使用独立的 51 级存档重载，测试装备页、键盘一键穿戴、鼠标卸下、键盘重新穿戴、进入史诗蛛母战及暂停。两种版本均未捕获页面异常。没有改动玩家存档。
 模拟输入跑通 22 个主线及番外副本和 9 个秘境。转职任务的边界条件使用预设结算数据。掉落测试覆盖 12 个职业、7 个等级、4 种来源共 168000 次。另用 10000 个等距数值逐一核对普通和史诗首领的品质分布。16 套防具分别验证了六件战斗效果、混搭及卸下。测试覆盖了 49/50 级门槛、掉落归属、重复结算防护和旧档迁移。
 
-额外的史诗挑战模拟使用 50 级、满技能和 15 阶强化，无遗物，标准模式。按距离移动、施法、自动普攻、跳跃和闪避，8 个转职职业分别与三名首领交手。每种组合一次。全稀有配置胜 21 / 24 场，晶剑士、火焰女巫、寒冰射手未击败熔冠君王。全传奇配置胜 24 / 24 场。此为脚本战斗记录，不代表玩家胜率。未在手机、微信或 Windows 上验证。
+额外的史诗挑战模拟使用 50 级、满技能和 15 阶强化，无遗物，标准模式。按距离移动、施法、自动普攻、跳跃和闪避，8 个转职职业分别与三名首领交手。每种组合一次。全稀有配置胜 21 / 24 场，魔剑士、火焰女巫、寒冰射手未击败熔冠君王。全传奇配置胜 24 / 24 场。此为脚本战斗记录，不代表玩家胜率。未在手机、微信或 Windows 上验证。
 
 351 items, 168000 bounded loot rolls, 10000 thresholds per boss pool, class/level locks, shared jewelry, migration OK
 31 distinct final captains, no early clears, no epic leaks, at most 3 patrol species, guaranteed boss roll OK
@@ -82,7 +112,7 @@ Four basic classes, eight branches and six distinct resident interactions OK
 Road boundaries, movement, discovery, gate entry, return and warp across 22 gates OK
 剑士 -> 圣战士 Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK
 剑士 -> 狂战士 Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK
-剑士 -> 晶剑士 Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK
+剑士 -> 魔剑士 Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK
 弓箭手 -> 寒冰射手 Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK
 长枪兵 -> 龙骑士 Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK
 长枪兵 -> 枪姬 Lv.17 blocked, Lv.18 accepted, failed trial, passed, turned in, reloaded OK
@@ -245,7 +275,7 @@ Cocos Creator 3.8.8 Web Desktop 和 PC 单文件版均已在独立的 Chrome 测
 剑士 22 / 22 52 hurt per win
 圣剑士 22 / 22 51 hurt per win
 狂战士 22 / 22 182 hurt per win
-晶剑士 22 / 22 218 hurt per win
+魔剑士 22 / 22 218 hurt per win
 弓箭手 22 / 22 250 hurt per win
 寒冰射手 22 / 22 201 hurt per win
 长枪兵 22 / 22 219 hurt per win
@@ -258,7 +288,7 @@ Cocos Creator 3.8.8 Web Desktop 和 PC 单文件版均已在独立的 Chrome 测
 剑士 22 / 22 255 hurt per win
 圣剑士 22 / 22 263 hurt per win
 狂战士 22 / 22 573 hurt per win
-晶剑士 17 / 22 433 hurt per win 2-3-dead,2-6-dead,3-3-dead,3-5-dead,3-6-dead
+魔剑士 17 / 22 433 hurt per win 2-3-dead,2-6-dead,3-3-dead,3-5-dead,3-6-dead
 弓箭手 10 / 22 384 hurt per win 1-2-dead,1-3-dead,1-6-dead,2-3-dead,2-4-dead,2-6-dead,3-1-dead,3-3-dead,3-4-dead,3-5-dead,3-6-dead,EX-dead
 寒冰射手 18 / 22 394 hurt per win 3-3-dead,3-5-dead,3-6-dead,3-7-dead
 长枪兵 21 / 22 485 hurt per win 3-5-dead

@@ -301,16 +301,16 @@ const {beastBones,beastMesh}=require('../assets/scripts/Beasts.ts')
 const {PoseMixer}=require('../assets/scripts/Skeleton.ts')
 assert.equal(attacks.length,58)
 assert.equal(new Set(attacks.map(a=>a[0])).size,58)
-const outcome=new Set(),nodes=[],digit=['KeyQ','KeyW','KeyE','KeyR','KeyT']
+const outcome=new Set(),nodes=[],digit=['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY']
 for(let i=0;i<12;i++){
  const settings=new Game({getItem:()=>null,setItem:noop},logSound,noop)
  const s=settings.save;s.hero=i
- assert.equal(heroes[i].skills.length,5)
+ assert.equal(heroes[i].skills.length,i===7?6:5)
  assert.equal(points(s),0);settings.key('KeyH',true);settings.key('Digit3',true)
  assert.equal(s.skills[i][2],0);settings.act('learn3');assert.equal(s.skills[i][3],0)
  settings.act('resetSkills');assert.equal(points(s),0)
- s.xp[i]=50000
- for(let j=0;j<5;j++){
+ s.xp[i]=200000
+ for(let j=0;j<heroes[i].skills.length;j++){
    for(let r=s.skills[i][j];r<3;r++)settings.act('learn'+j)
    assert.equal(s.skills[i][j],3)
    assert(cooldown(i,j,3)<cooldown(i,j,1))
@@ -334,7 +334,7 @@ for(let i=0;i<12;i++){
  }
  assert.equal(points(s),0)
 }
-assert.equal(outcome.size,60)
+assert.equal(outcome.size,61)
 for(let id=12;id<70;id++){
  const sk=beastBones(id,{action:'run',time:.21,phase:.34})
  const mesh=beastMesh(id);nodes.push(Object.keys(sk).length)
@@ -351,7 +351,7 @@ for(let id=12;id<70;id++){
  else assert(m.pattern>=2)
  assert(b.damageTaken>0,'No damage from '+id+' '+moveOf(id)[0])
 }
-console.log('60 actions applied. 58 opponents cast moves. Nodes per enemy',Math.min(...nodes),Math.max(...nodes))
+console.log('61 actions applied. 58 opponents cast moves. Nodes per enemy',Math.min(...nodes),Math.max(...nodes))
 const gg=new Game(store,noop,noop)
 gg.act('resetSkills');gg.act('learn4')
 assert.deepEqual(gg.save.skills,new Game(store,noop,noop).save.skills)
@@ -404,7 +404,7 @@ console.log('Arrow movement, running jumps, jump repeat guard, single jump and k
  const {art}=require('../assets/scripts/Content.ts')
  const unique=rows=>new Set(rows.map(({shape,main,edge,count})=>[shape,main,edge,count].join('/'))).size
  assert.equal(unique(spells),60);assert.equal(unique(foeSigns),58)
- assert.deepEqual(heroes.flatMap(h=>h.skills.map(s=>s[1])),Array.from({length:60},(_,i)=>i))
+ assert.deepEqual(heroes.flatMap(h=>h.skills.map(s=>s[1])).sort((a,b)=>a-b),Array.from({length:61},(_,i)=>i))
  const png=name=>{
    assert(art.includes(name))
    const bytes=fs.readFileSync(__dirname+'/../assets/resources/'+name+'.png')
@@ -455,14 +455,14 @@ console.log('Arrow movement, running jumps, jump repeat guard, single jump and k
   for(const shot of z.shots){assert(sign(shot.channel));sources.add(shot.channel)}
  }
  assert.deepEqual([...sources],[20])
- console.log('60 unique icons and skill configurations. 58 enemy configurations, 8 RGBA atlas bounds, left/right facing, emission sockets and overlapping casts OK.')
+ console.log('61 unique icons and skill configurations. 58 enemy configurations, 8 RGBA atlas bounds, left/right facing, emission sockets and overlapping casts OK.')
 }
 
 // Full-body views share one foot pivot. Equipment must not decide a character's tier.
 {
  const {heroScale,heightTier,battleZoom}=require('../assets/scripts/Tracks.ts')
  const {puppet}=require('../assets/scripts/Puppet.ts')
- const groups=[['剑士','狂战士','圣战士','晶剑士'],['长枪兵','龙骑士','枪姬','神官'],['弓箭手','寒冰射手'],['魔法师','火焰女巫']]
+ const groups=[['剑士','狂战士','圣战士','魔剑士'],['长枪兵','龙骑士','枪姬','神官'],['弓箭手','寒冰射手'],['魔法师','火焰女巫']]
  let prev=Infinity,runner,arc
  for(const [tier,names] of groups.entries()){
   const heights=[]
