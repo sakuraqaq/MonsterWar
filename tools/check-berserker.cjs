@@ -48,7 +48,7 @@ for(let moving of [false,true]){
  let prev=-100
  for(let j=0;j<240;j++){
    b.tick(1/120,{atk:true})
-   if(b.poseStart!==prev){prev=b.poseStart;seq.push(b.bladePose)}
+   if(b.poseStart!==prev){prev=b.poseStart;seq.push(b.chain)}
  }
  assert.deepEqual(seq.slice(0,4),[1,2,0,1])
  if(moving)assert.equal(b.combo,0)

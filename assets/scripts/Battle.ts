@@ -162,7 +162,7 @@ export class Battle {
     travel(to:number){
         const c=this.chamber,path=this.chambers,door=c?.doors.find(d=>d.to===to);
         if(!path||!c?.cleared||!door||this.finished||this.time<this.unlockedAt+.23)return;
-        this.room=to;this.bladeUntil=-1;this.disabled=false;this.diving=false;this.bowLock=0;
+        this.room=to;this.chainUntil=-1;this.nextStrike=false;this.poseStart=-10;this.disabled=false;this.diving=false;this.bowLock=0;
         this.queue=[];this.fx=[];this.shots=[];this.hazards=[];
         const dst=path.cells[to],entry=doorway(path.cells,to,dst.doors.find(d=>path.cells[d.to]===c)!);
         this.map.length=this.map.decks[0].w=dst.width;
@@ -199,7 +199,7 @@ export class Battle {
             this.announce((cell.side?'物资库肃清':'区域肃清')+(refill?'   ·   恢复药 +1':'   ·   出口开启'));
         }
         if(cell.cleared){
-            if(this.time-Math.max(this.enteredAt,this.unlockedAt)<.46)return;
+            if(this.striking||this.time-Math.max(this.enteredAt,this.unlockedAt)<.46)return;
             for(const d of this.exits){
                 if(Math.abs(this.x-d.x)>(d.dy?120:54)||Math.abs(this.lane-d.y)>(d.dy?28:76))continue;
                 if((d.dx<0&&input.left)||(d.dx>0&&input.right)||(d.dy<0&&input.up)||(d.dy>0&&input.down)){
@@ -362,10 +362,11 @@ export class Battle {
     poseDuration = .48;
     lastPose: 'attack'|'skill1'|'skill2'|'skill3'|'skill4'|'skill5'|'skill6' = 'attack';
     swing = 0;
+    // Attack pose order is independent of the hit counter. 0 is the finisher.
     chain = 0;
-    // A missed swing can flow into the next pose without awarding combo damage.
-    bladePose = 1;
-    private bladeUntil = -1;
+    private chainUntil = -1;
+    private nextStrike = false;
+    get striking() { return this.lastPose==='attack' && this.attack>0 }
     buff = 0;
     rage = false;
     spin = 0;
@@ -656,16 +657,21 @@ export class Battle {
         const depthRate=target?(targetDepth-originLane)*Math.abs(vx)/Math.max(1,Math.abs(target.x-x)):0;
         this.shots.push({channel:this.channel,lane,depth:originLane,depthRate,targetDepth,x,y,vx, vy: Math.sin(angle) * speed, damage, r, color, kind, owner, pierce, time: owner ? 1.14 : 3.5, hits: new Set() });
     }
-    fire(kind: string, dmg: number, angle = 0, color = this.cfg.tint, r = 12, pierce = false) {
-        const m = this.near(670).find(f=>!this.covered(f)), arrow=kind==='arrow'||kind==='ice';
-        if(arrow && m)this.face=Math.sign(m.x-this.x)||this.face;
-        const lead=arrow?Math.min(54*this.stature,m?Math.abs(m.x-this.x)*.43:Infinity):15*this.stature;
-        const x = this.chamber?this.boundX(this.x+this.face*lead):this.x+this.face*lead, y = this.y - (arrow?113:75)*this.stature;
+    fire(kind: string, dmg: number, angle = 0, color = this.cfg.tint, r = 12, pierce = false, strike?:number) {
+        const m = this.near(670).find(f=>!this.covered(f)&&(strike===undefined||(f.x-this.x)*this.face>=0));
+        const arrow=kind==='arrow'||kind==='ice';
+        if(arrow && m && !this.striking)this.face=Math.sign(m.x-this.x)||this.face;
+        // Release the projectile at the pose's hand, including crouched and high shots.
+        const height=arrow?(strike===2?82:strike===0?137:113):
+            strike===undefined?75:strike===2&&this.save.hero===11?144:102;
+        const reach=arrow?54:strike===undefined?15:66;
+        const lead=Math.min(reach*this.stature,m&&(arrow||strike!==undefined)?Math.abs(m.x-this.x)*.43:Infinity);
+        const x = this.chamber?this.boundX(this.x+this.face*lead):this.x+this.face*lead, y = this.y - height*this.stature;
         const a = m ? Math.atan2(m.y - m.height * .46 - y, m.x - x) : this.face === 1 ? 0 : Math.PI;
         this.shoot(x, y, a + angle, kind === 'fire' ? 650 : arrow ? 1120 : 895, dmg, color, kind, r, true, pierce,this.lane,m);
     }
     normal(manual: boolean) {
-        if (this.time<this.castUntil || this.attack > 0 || this.bowLock>this.time)
+        if (this.diving || this.time<this.castUntil || this.attack > 0 || this.bowLock>this.time)
             return;
         const cfg = this.cfg, targets = this.near(cfg.range), m = targets.find(f=>
             !this.chambers||!this.covered(f)&&(cfg.range>300||Math.abs(f.lane-this.lane)<56));
@@ -675,22 +681,19 @@ export class Battle {
             this.face = Math.sign(m.x - this.x) || 1;
         this.attack = cfg.interval * (this.buff > 0 ? .6 : 1) * (this.kit.includes(6)?.92:1);
         this.swing = .31;
-        {
-            this.poseStart = this.time;
-            this.lastPose = 'attack';
-            this.poseDuration = [4,5].includes(this.save.hero)?this.attack:Math.min(.51,this.attack);
-        }
-        this.chain = this.chainTime<=0?1:(this.chain + 1) % 3;
-        if(this.save.hero===2){
-            this.bladePose=this.chainTime>0?this.chain:this.time<this.bladeUntil?(this.bladePose+1)%3:1;
-            this.bladeUntil=this.time+this.attack+.43;
-        }
+        this.poseStart = this.time;
+        this.lastPose = 'attack';
+        this.poseDuration = this.attack;
+        this.vx = this.strafe = this.run = 0;
+        this.nextStrike = false;
+        this.chain = this.time<this.chainUntil ? (this.chain+1)%3 : 1;
+        this.chainUntil = this.time+this.attack+.43;
         const facing = this.face, chain = this.chain;
         const bow=[4,5].includes(this.save.hero);
         this.speak();
         const start=this.poseStart;
         if(this.save.hero===2){
-            const sound=this.bladePose===2?'slash2':'cleave';
+            const sound=chain===2?'slash2':'cleave';
             this.after(this.poseDuration*.28,()=>{
                 if(this.lastPose==='attack'&&start===this.poseStart)this.sfx(sound);
             });
@@ -707,11 +710,15 @@ export class Battle {
             const bonus=resonates(this.kit,2)?1.12:1;
             if (bow) this.sfx('loose');
             if (cfg.range > 300)
-                this.fire(bow?'arrow':'orb',(bow?(this.save.hero===4?.94:.82):.55)*bonus);
+                this.fire(bow?'arrow':'orb',(bow?(this.save.hero===4?.94:.82):.55)*bonus,0,cfg.tint,12,false,chain);
             else {
                 const big = chain === 0;
-                const thrust = [6, 8].includes(this.save.hero);
-                if(this.save.hero!==2)this.effect(thrust ? 'thrust' : 'arc', this.x + facing * 17, this.y - 73*this.stature, thrust ? 206 : big ? 144 : 121, cfg.tint, .28, facing, chain === 2 ? -1 : 1);
+                const id=this.save.hero;
+                const thrust=id===6||id===8||id===7&&!big;
+                const slope=chain===1?0:id===6?(big?-.56:.29):big?.36:-.54;
+                if(id===1&&chain===2)this.effect('burst',this.x+facing*77,this.y-92*this.stature,61,cfg.tint,.2);
+                else if(id!==2)this.effect(thrust?'thrust':'arc',this.x+facing*17,this.y-(thrust?86:73)*this.stature,
+                    thrust?161:big?144:121,cfg.tint,.24,facing,thrust?slope:(id===3?big:chain===2)?-1:1);
                 for (const f of this.near(cfg.range + 24))
                     if ((!this.chambers||!this.covered(f)&&Math.abs(f.lane-this.lane)<(big?80:56))&&((f.x-this.x)*facing>=-48||big||f===m))
                         this.hit(f, (big ? .79 : .54)*bonus);
@@ -740,6 +747,7 @@ export class Battle {
         }
         this.cool[index]=this.training?1.25:skillTime(this.save,index,this.rank(index));
         this.pending=-1;
+        this.nextStrike=false;this.chainUntil=-1;
         this.swing = .32;
         this.lastPose = (['skill1','skill2','skill3','skill4','skill5','skill6'] as const)[index];
         this.poseStart = this.time;
@@ -1052,8 +1060,11 @@ export class Battle {
             if(skill>=0)this.skill(skill);
             return;
         }
-        if (key === 'atk')
-            this.normal(true);
+        if (key === 'atk') {
+            // Keep just one early tap near recovery. Holding X uses tick().
+            if(this.striking && this.attack<=.14)this.nextStrike=true;
+            else this.normal(true);
+        }
     }
     // Platform motion is integrated before hero movement, so passengers keep their footing.
     physics(dt: number, input: Input) {
@@ -1078,8 +1089,10 @@ export class Battle {
                     this.ground = -1;
             }
         });
-        let dir = Number(!!input.right) - Number(!!input.left);
-        const z=Number(!!input.down)-Number(!!input.up);
+        // Planted attacks still ride platforms and obey gravity.
+        const planted=this.striking;
+        let dir = planted?0:Number(!!input.right) - Number(!!input.left);
+        const z=planted?0:Number(!!input.down)-Number(!!input.up);
         let shift=0;
         if(this.chambers){
             this.strafe+=((this.snare>0?147:249)*z-this.strafe)*(1-Math.exp(-dt*21));
@@ -1193,6 +1206,9 @@ export class Battle {
             this.cam = clamp(this.x - 365, 0, this.map.length - W);
             this.announce(this.safeDeck?'已返回安全平台':'已返回起点');
         }
+        // Don't let the running camera lead slide the hero across the screen
+        // when X cuts a sprint short. Resume tracking once movement resumes.
+        if(planted&&this.ground>=0&&this.map.decks[this.ground].type==='floor')return;
         if(this.chambers){
             this.cam+=(this.cameraTarget()-this.cam)*(1-Math.exp(-dt*7));
             return;
@@ -1665,6 +1681,11 @@ export class Battle {
         const due = this.queue.filter(e => e.time <= this.time);
         this.queue = this.queue.filter(e => e.time > this.time);
         due.forEach(e => e.run());
+        // Resolve held X before movement, including on the first tick of every
+        // follow-up. With auto enabled, walking takes priority after recovery.
+        const manual=!!input.atk||this.nextStrike;
+        const moving=input.left||input.right||(this.chambers&&(input.up||input.down));
+        if (!this.finished && (manual || this.save.auto&&!moving))this.normal(manual);
         this.physics(real, input);
         if (this.finished)return;
         if(this.chambers)this.roomStep(input);
@@ -1674,8 +1695,6 @@ export class Battle {
         this.terrain();
         this.specials();
         this.repairArmor(dt);
-        if (input.atk || this.save.auto)
-            this.normal(!!input.atk);
         this.foes.forEach(m => this.withSource(m.id+100,()=>this.ai(m, dt)));
         for (const s of this.shots) {
             if(s.sun){this.advanceSun(s,dt);continue}

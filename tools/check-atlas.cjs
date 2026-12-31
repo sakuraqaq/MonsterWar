@@ -36,7 +36,17 @@ for(const id of ladder){
  g.save.xp[0]=xp(lv)
  g.atlas(id);press('Enter');assert.equal(g.screen,'fight')
  assert.equal(g.battle.dungeon,id)
- win();press('Enter');assert.equal(g.screen,'journey')
+ win()
+ // A simulated captain kill alone does not satisfy a search or seal quest.
+ // The story shortcuts must leave the regular catalog action available.
+ if(g.storyReport){
+  const bonus=g.storyReport.bonus
+  press('Enter')
+  assert.equal(g.screen,bonus?'story':'fight')
+  if(bonus){press('Escape');assert.equal(g.screen,'result');g.act('next')}
+  else {assert.equal(g.battle.dungeon,id);press('Escape');g.act('home');press('KeyM')}
+ }else press('Enter')
+ assert.equal(g.screen,'journey')
  g=load()
  assert(id>=22?g.save.clearedVaults[id-22]:g.save.completed[id])
  if(lv>1){

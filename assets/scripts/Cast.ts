@@ -1,4 +1,5 @@
 import {castFrames} from './CastFrames'
+import {comboFrames} from './ComboFrames'
 import {sunFrames} from './SunFrames'
 import {sunCharge,sunIndex,sunRelease} from './Sunlance'
 import {Pose,heroScale,bowRelease,volleyRelease,volleyStep} from './Tracks'
@@ -37,12 +38,9 @@ const count=(track:Beat[],t:number)=>{
 const loop=(t:number)=>t-Math.floor(t)
 const unit=(t:number)=>Math.max(0,Math.min(1,t))
 
-// X chains use a short cut, a returning strike and a committed finisher.
-// Numbers point to complete wind-up/contact drawings in the class's atlas.
-const combo:Record<number,number[]>={
- 0:[2,0],1:[2,0],3:[2,0],4:[3,0],5:[0,4],
- 6:[3,0],7:[1,4],8:[0,1],9:[0,2],10:[0,2],11:[0,3]
-}
+// The low snap shot and the high shot reach full draw on different cels.
+const lowShot:Beat[]=[[0,0],[.1,1],[.22,2],[.34,3],[.45,4],[bowRelease,5]]
+const highIce:Beat[]=[[0,0],[.14,1],[.32,2],[bowRelease,3],[.71,4],[.835,5]]
 export function castPose(id:number,st:Pose){
  const role=castFrames[id]
  let page=role.a,group=0,frame=0,p=unit(st.phase),release=artContact
@@ -67,7 +65,7 @@ export function castPose(id:number,st:Pose){
     const variant=st.variant??1
     if(key>=0){page=role.b;group=key}
     else if(variant===1)group=3
-    else {page=role.b;group=combo[id][variant===2?0:1]}
+    else {page=comboFrames[id];group=variant===2?0:1}
     if(id===4&&key===0){
        release=volleyRelease
        const end=release+volleyStep*4
@@ -77,7 +75,9 @@ export function castPose(id:number,st:Pose){
     }else if(bow){
        release=bowRelease
        const ice=id===5&&page===role.b&&group!==3
-       frame=count(ice?frostShot:shot,p)
+       const track=key<0&&id===4&&variant===2?lowShot:
+                   key<0&&id===5&&variant===0?highIce:ice?frostShot:shot
+       frame=count(track,p)
        // Drawing six shows the arrow leaving the bow. Hand off to the
        // battle projectile immediately, then settle into the unstrung pose.
        if(ice&&group!==2&&p>=bowRelease+.042){
@@ -93,7 +93,7 @@ export function castPose(id:number,st:Pose){
           page=role.a;group=3;frame=p<.82?4:5
        }
     }
-    if(p>.945){page=role.a;group=0;frame=0}
+    if(p>.945&&key>=0){page=role.a;group=0;frame=0}
  }else{
     p=loop(st.time/2.4)
     frame=count(idle,p)

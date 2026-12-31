@@ -39,8 +39,10 @@ function rooms(b,branch=true){
    continue
   }
   if(b.hp<b.st.hp*.66&&b.potions&&b.potionTime<=0)b.drink()
+  // Without a defensive skill, finish each cut and jump incoming volleys.
+  const basic=!b.rank(1)
   const m=b.near(b.map.length+500)[0],rune=b.runeNeeded
-  const input=steer(b,rune?b.runeX:m?.x??b.x,rune?b.runeY:m?.lane??b.lane,rune?15:Math.min(b.cfg.range*.52,275))
+  const input=steer(b,rune?b.runeX:m?.x??b.x,rune?b.runeY:m?.lane??b.lane,rune?15:Math.min(b.cfg.range*(b.cfg.skills[1][3]==='rage'?.4:.52),275))
   const trap=b.hazards.find(h=>Math.abs(h.x-b.x)<h.r+6&&Math.abs(h.y-b.lane)<74&&h.left<.32)
   const shot=b.shots.find(s=>!s.owner&&Math.abs(s.x+s.vx*.08-b.x)<s.r+26&&Math.abs(s.y+s.vy*.08-b.y+59)<s.r+51)
   // Step out of the lane on a rush tell and hold through the return dash.
@@ -51,9 +53,16 @@ function rooms(b,branch=true){
   }
   const counter=m&&m.wind>0&&m.wind<.12&&['drain','echo','guard'].includes(moveOf(m.id)[1])&&
    Math.abs(m.x-b.x)<moveOf(m.id)[3]+20&&Math.abs(m.lane-b.lane)<62
-  if(b.ground===0&&(shot||counter||trap))b.press('jump')
-  if(m&&Math.abs(m.x-b.x)<b.cfg.range+50&&b.castUntil<b.time)
+  // A planted fighter can't sidestep a charge mid-swing. Jump its hit box.
+  const incoming=(basic||b.striking)&&b.foes.some(f=>b.active(f)&&f.hp>0&&f.wind>0&&f.wind<(basic?.15:.22)&&
+   (basic?['pounce','rush','fan','salvo'].includes(moveOf(f.id)[1]):moveOf(f.id)[1]==='rush')&&Math.abs(f.lane-b.lane)<56&&Math.abs(f.x-b.x)<350)
+  if(b.ground===0&&(shot||counter||trap||incoming))b.press('jump')
+  if(m&&(!basic||!b.striking)&&Math.abs(m.x-b.x)<b.cfg.range+50&&b.castUntil<b.time)
    for(let i=4;i>=0;i--)if(b.rank(i)&&!b.cool[i]){b.skill(i);break}
+  // Auto yields to movement. Press X explicitly when in reach and in line
+  // of sight. Guarded fighters can trade blows against a large boss.
+  if(m&&!rune&&(!basic||!trap&&m.wind<=0&&m.move<=0)&&Math.abs(m.lane-b.lane)<48&&
+     Math.abs(m.x-b.x)<b.cfg.range+(!basic&&m.boss?70:0)&&!firstWall(c.obstacles,b.x,b.lane,m.x,m.lane)) input.atk=true
   b.tick(tick,input)
  }
  return b.finished

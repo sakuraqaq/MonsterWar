@@ -7,8 +7,9 @@ import { canVisit,requirement,dungeonId,supplies,pathSupplies,progress,stageCode
 import {World,Place,gates,shops,places,homeX,baseJobs,jobOrder,trials,trialHint,passedTrial,roots,branches,
     restoreJobs,transfer,activeTrial,unlockedJob} from './World';
 import {roomView} from './Rooms';
+import {chapters,currentChapter,searchDoor,settleExperience,StoryReport} from './Story';
 import { fitWindow } from './Viewport';
-export type Screen = 'gear' | 'epics' | 'road' | 'jobs' | 'forge' | 'home' | 'journey' | 'fight' | 'pause' | 'result' | 'help' | 'book' | 'relic';
+export type Screen = 'story' | 'gear' | 'epics' | 'road' | 'jobs' | 'forge' | 'home' | 'journey' | 'fight' | 'pause' | 'result' | 'help' | 'book' | 'relic';
 export const slot = 'monster-war.pc.v2';
 type Rect = {
     x: number;
@@ -177,9 +178,36 @@ export class Game {
     private previous:Screen='road';
     private entry:Screen='road';
     questNote='';
+    storyReport?:StoryReport;
+    storyPage=0;
+    private storyBack:Screen='road';
+    get mainQuest(){return currentChapter(this.save)}
+    get latestPage(){return this.mainQuest?.index??chapters.length-1}
+    private readStory(){
+        if(this.parent||!['road','home','journey','result'].includes(this.screen))return;
+        this.storyBack=this.screen;
+        this.storyPage=this.latestPage;
+        this.go('story');
+    }
+    private storyAction(a:string){
+        if(a==='closeStory')return this.go(this.storyBack);
+        if(a.startsWith('page')){
+            const n=Number(a.slice(4));
+            if(Number.isInteger(n)&&n>=0&&n<=this.latestPage)this.storyPage=n;
+            return;
+        }
+        if(a==='storyStart'){
+            if(this.storyPage!==this.latestPage){this.storyPage=this.latestPage;return}
+            const q=this.mainQuest;
+            if(!q)return this.act('camp');
+            this.selectDungeon(q.id);
+            this.act('depart');
+        }
+    }
     get objective(){
         const s=this.save,t=activeTrial(s);
         if(t!==undefined&&canVisit(s,trials[t][0]))return trials[t][0];
+        if(this.mainQuest)return parentGate(this.mainQuest.id);
         const best=this.suggested;
         return best<22?best:s.platform?ladder[ladder.indexOf(best)-1]:parentGate(best);
     }
@@ -317,7 +345,7 @@ export class Game {
                 }else this.questNote='试炼尚未完成  ·  '+trialHint(id,s.platform);
             }
         }
-        s.xp[s.hero] += b.xp;
+        this.storyReport=settleExperience(s,b);
         s.gold += b.coins;
         const level=progress(s).lv;
         const learned=skillLevels.findIndex((t,i)=>i<heroes[s.hero].skills.length&&t[0]>this.lastLevel&&t[0]<=level);
@@ -352,7 +380,10 @@ export class Game {
         if (a === '')
             return;
         this.sfx('tap');
-        if(a==='mode'&&this.screen==='journey'){
+        if(a==='story')return this.readStory();
+        if(this.screen==='story'&&(a==='closeStory'||a==='storyStart'||a.startsWith('page')))
+            return this.storyAction(a);
+        if(a==='mode'&&(this.screen==='journey'||this.screen==='story')){
             s.platform=!s.platform;this.persist();return;
         }
         if(a==='drink'&&this.screen==='fight'){this.battle!.drink();return}
@@ -554,7 +585,7 @@ export class Game {
                     this.go('help');
                     break;
                 case 'journey':
-                    this.atlas(this.suggested);
+                    this.atlas(this.mainQuest?.id??this.suggested);
                     break;
                 case 'pause':
                     if(this.battle?.finished)return;
@@ -583,6 +614,16 @@ export class Game {
         }
         if (repeat)
             return;
+        if(this.screen==='story'){
+            if(['Escape','KeyQ','KeyP'].includes(code))this.act('closeStory');
+            if(code==='ArrowLeft'||code==='ArrowRight')this.act('page'+(this.storyPage+(code==='ArrowLeft'?-1:1)));
+            if(code==='KeyX'&&this.storyPage===this.mainQuest?.index)this.act('mode');
+            if(code==='Enter')this.act('storyStart');
+            return;
+        }
+        if(code==='KeyQ'&&['road','home','journey','result'].includes(this.screen)){
+            this.act('story');return;
+        }
         if(this.screen==='fight'&&this.battle?.chambers&&!this.battle.finished){
             if(code==='F2'||(this.inspectCam!==null&&code==='Escape')){
                 this.inspectCam=this.inspectCam===null?this.battle.cam:null;
@@ -667,7 +708,7 @@ export class Game {
         if (this.screen === 'fight') {
             if(this.battle?.chambers){
                 if(code==='KeyH'){this.battle.drink();return}
-                if(code==='Enter'){this.battle.travel(this.battle.nextRoom);return}
+                if(code==='Enter'){this.battle.travel(searchDoor(this.mainQuest,this.battle)??this.battle.nextRoom);return}
             }else if(code==='ArrowDown'&&this.battle?.atPortal){this.act('down');return}
             if(code==='KeyV'&&this.battle!.ground<0){this.battle!.dive();return}
             if(this.battle!.training){
@@ -736,8 +777,10 @@ export class Game {
         }
         else if (code === 'Enter' && this.screen === 'pause')
             this.act('resume');
-        else if (code === 'Enter' && this.screen === 'result')
-            this.act(this.battle!.epic?'play':this.battle!.finished === 1 ? 'next' : 'play');
+        else if (code === 'Enter' && this.screen === 'result'){
+            if(this.storyReport&&!this.parent)this.act(this.storyReport.bonus?'story':'play');
+            else this.act(this.battle!.epic?'play':this.battle!.finished === 1 ? 'next' : 'play');
+        }
     }
     hit(x: number, y: number) {
         for (let i = this.controls.length - 1; i >= 0; i--) {

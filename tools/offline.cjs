@@ -13,7 +13,7 @@ for(const f of fs.readdirSync(path.resolve(__dirname,'../assets/resources'))){
  if(gallery&&!Object.hasOwn(scenery,k))continue
  res[k]='data:'+({png:'image/png',jpg:'image/jpeg',mp3:'audio/mpeg'}[ext])+';base64,'+read('resources/'+f).toString('base64')
 }
-const modules=['Frames','Tactics','Gear','Dungeons','Rooms','Content','Viewport','Berserker','BerserkerAtlas','Tracks','Skins','Skeleton','TextureRegions','Arcana','Motion','Sorcery','Puppet','Beasts','Architecture','SunFrames','Sunlance','Battle','Foley','World','Game','LionFrames','Lion','CastFrames','Cast','Paint'].map(name=>{
+const modules=['Frames','Tactics','Gear','Dungeons','Rooms','Content','Viewport','Berserker','BerserkerAtlas','Tracks','Skins','Skeleton','TextureRegions','Arcana','Motion','Sorcery','Puppet','Beasts','Architecture','SunFrames','Sunlance','Battle','Foley','World','Story','Game','LionFrames','Lion','CastFrames','ComboFrames','Cast','Paint'].map(name=>{
  const src=ts.transpileModule(read('scripts/'+name+'.ts').toString(),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
  return '((exports)=>{'+src.outputText+'})(mod["./'+name+'"]={});'
 }).join('\n')

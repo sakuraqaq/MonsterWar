@@ -72,11 +72,18 @@ export function passedTrial(id:number,b:{hp:number;st:{hp:number};kills:number;r
     }
 }
 export const activeTrial=(s:Save)=>branches(s.hero).find(j=>s.trials[j]===1&&s.hero===roots[j]);
+function inheritProgress(s:Save,to:number,from:number){
+    const a=s.story[to],b=s.story[from];
+    const total=Math.max(s.xp[to]+a.held,s.xp[from]+b.held);
+    s.xp[to]=Math.max(s.xp[to],s.xp[from]);
+    a.held=total-s.xp[to];
+    a.ending=a.ending||b.ending;
+}
 export function transfer(s:Save,id:number){
     const base=roots[id];
     if(!trials[id]||s.hero!==base||stats(s).lv<18||s.trials[id]!==2)return false;
     s.trials[id]=3;
-    s.xp[id]=Math.max(s.xp[id],s.xp[base]);
+    inheritProgress(s,id,base);
     // A branch cannot use the old class weapon. Trial loot supplies a starter.
     receive(s.gear,codeFor(id,6,1));
     if(s.gear.worn[id][6]<0)s.gear.worn[id][6]=codeFor(id,6,1);
@@ -90,7 +97,7 @@ export function restoreJobs(s:Save){
     // earns the right to use it under the new progression rules.
     for(const id of jobOrder)if(!unlockedJob(s,id)){
         const base=roots[id];
-        s.xp[base]=Math.max(s.xp[base],s.xp[id]);
+        inheritProgress(s,base,id);
         s.rank[base]=Math.max(s.rank[base],s.rank[id]);
     }
     if(!unlockedJob(s,s.hero))s.hero=roots[s.hero];

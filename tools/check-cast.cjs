@@ -1,6 +1,7 @@
 const fs=require('node:fs'),ts=require('typescript'),assert=require('node:assert/strict')
 require.extensions['.ts']=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,file)
 const root='../assets/scripts/'
+const {comboFrames}=require(root+'ComboFrames.ts')
 const {castFrames}=require(root+'CastFrames.ts'),{castPose}=require(root+'Cast.ts')
 const {Game}=require(root+'Game.ts'),{Paint}=require(root+'Paint.ts')
 const {art,heroes}=require(root+'Content.ts'),{heroScale,bowRelease,volleyRelease,volleyStep}=require(root+'Tracks.ts')
@@ -18,8 +19,8 @@ for(const cell of castFrames[3].b.groups[3]){
 }
 for(const [id,role] of Object.entries(castFrames)){
  const {sunFrames}=require(root+'SunFrames.ts')
- const sheets=id==='7'?{...role,sun:{page:'cast7Sun',groups:[sunFrames]}}:role
- for(const [k,size] of Object.entries({a:4,b:5,...(id==='7'?{sun:1}:{})})){
+ const sheets={...role,combo:comboFrames[id],sun:{page:'cast7Sun',groups:[sunFrames]}}
+ for(const [k,size] of Object.entries({a:4,b:5,combo:2,...(id==='7'?{sun:1}:{})})){
     const {page,groups}=sheets[k]
     assert.equal(groups.length,size)
     assert(!images[page]&&art.includes(page))
@@ -28,6 +29,7 @@ for(const [id,role] of Object.entries(castFrames)){
     images[page]={name:page,width,height}
     assert(width<=2048&&height<=2048);assert.equal(png[25],6)
     for(const row of groups){
+       if(k==='combo')assert.equal(row.length,6)
        assert(k==='sun'?row.length===12:row.length>=5&&row.length<=6)
        for(const f of row){
           assert(f.every(Number.isFinite));assert.equal(f.length,10)
@@ -62,6 +64,12 @@ for(let id=0;id<heroes.length;id++){
    for(let n=0;n<=200;n++){
      const phase=n/200,st={action,phase,time:phase*2.4,stride:phase,airborne:action==='jump'?phase:-1,variant:[1,2,0][i-3]}
      const a=castPose(id,st)
+     if(action==='attack'){
+        const sheet=i===3?castFrames[id].a:comboFrames[id]
+        assert.equal(a.page,sheet.page)
+        assert.equal(a.group,i===3?3:i-4)
+        assert.equal(a.cell,sheet.groups[a.group][a.index])
+     }
      expected=a.page;seen.add([expected,...a.cell.slice(0,2)].join('/'));used.add(a.cell)
      const old=draws
      paint.fighter(id,st)
@@ -75,7 +83,10 @@ for(let id=0;id<heroes.length;id++){
 assert.equal(seen.size,declared.size)
 for(const id of [4,5]){
  const f=(p,action='attack')=>castPose(id,{action,phase:p,time:1}).index
- assert(f(bowRelease)>f(bowRelease-.002))
+ for(const variant of [1,2,0]){
+    const idx=phase=>castPose(id,{action:'attack',phase,variant,time:1}).index
+    assert(idx(bowRelease)>idx(bowRelease-.002))
+ }
  if(id===5)for(const action of ['skill1','skill3','skill5']){
     assert.equal(f(bowRelease,action),5)
     assert.equal(f(bowRelease-.001,action),4)

@@ -6,7 +6,7 @@ export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'infern
     'rookery','cistern','citadel','crypt','footings','flagstones','bluestone','ironstone','moonstone',
     'rangerTowers','mineTowers','ironTowers',
     'cast7Sun','lionIdle','lionRun','lionJump','lionCross','lionRise','lionCrush','lionQuake','lionRage','lionScythe','lionExecute','lionRupture',
-    ...[0,1,3,4,5,6,7,8,9,10,11].flatMap(i=>['cast'+i+'Body','cast'+i+'Arts'])];
+    ...[0,1,3,4,5,6,7,8,9,10,11].flatMap(i=>['cast'+i+'Body','cast'+i+'Arts','cast'+i+'Combo'])];
 export const regions = ['幽影森林', '水晶矿脉', '熔核深渊', '遗落巢穴'];
 export const colors = ['#88ffd2', '#c1b1ff', '#ffa36f', '#f2c67e'];
 export const titles = [
@@ -102,6 +102,7 @@ export function fresh() {
     return {
         platform:false,gear:newGear(),clearedVaults:range(9).map(()=>false),completed:range(titles.length).map(()=>false),
         trials:range(12).map(()=>0),practiceWins:range(12).map(()=>range(titles.length).map(()=>false)),
+        story:heroes.map(()=>({held:0,ending:false})),
         roadX:1070,roadY:578,foundGates:range(titles.length).map(()=>false),
         waypoints:range(9).map(()=>false),
         relics:range(12).map(()=>false),
@@ -417,6 +418,11 @@ export function migrate(data:Partial<Save>&{stars?:number[]}):Save {
     // Only the oldest saves lack explicit clear flags. Drop the retired rating on load.
     const {stars,...current}=data;
     const s={...fresh(),...current};
+    s.story=heroes.map((_,j)=>{
+        const record=data.story?.[j],held=record?.held??0;
+        return {held:Number.isSafeInteger(held)&&held>0?held:0,
+            ending:record?.ending===true&&progress(s,j).lv===maxLevel};
+    });
     s.bars=heroes.map((_,j)=>readBar(data.bars?.[j],j));
     s.gear=readGear(data.gear);
     if(!data.gear?.enhanced)migrateEnhancement(s.gear,s.rank);

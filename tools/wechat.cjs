@@ -20,7 +20,7 @@ for(const [group,items] of Object.entries(bundles)){
 file('project.config.json',{description:'魔物战争 · 横屏动作 RPG',compileType:'game',appid,projectname:'MonsterWar',setting:{urlCheck:true,es6:false,postcss:false,minified:true,enhance:false,uploadWithSourceMap:false,compileWorklet:false},packOptions:{ignore:[],include:[]},condition:{}})
 file('game.json',{deviceOrientation:'landscape',showStatusBar:false,subpackages: roots.map(name=>({name,root:name+'/'}))})
 dir('core')
-for(const name of ['Frames','Content','Motion','Berserker','BerserkerAtlas','Tracks','Skins','Skeleton','Sorcery','Puppet','Beasts','Battle','Game','LionFrames','Lion','CastFrames','Cast','Paint']){
+for(const name of ['Frames','Content','Motion','Berserker','BerserkerAtlas','Tracks','Skins','Skeleton','Sorcery','Puppet','Beasts','Battle','Game','LionFrames','Lion','CastFrames','ComboFrames','Cast','Paint']){
  let src=fs.readFileSync(path.join(root,'scripts',name+'.ts'),'utf8')
  // The mobile atlases use a smaller texture but keep the same UV mapping.
  if(name==='Skins')src+='\nslots.forEach(list=>list.forEach(r=>r.forEach((v,i)=>r[i]=v*.75)))'

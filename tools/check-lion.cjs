@@ -38,7 +38,7 @@ for(let i=0;i<keys.length;i++)for(let n=0;n<121;n++){
  assert.equal(a.clip,keys[i]);seen.add(a.cell)
  const before=draws
  lion(ctx,images,st);assert.equal(draws,before+1)
- const battle={save:game.save,ground:-1,x:400,y:440,face:n%2?-1:1,time:phase*2.4,poseStart:0,poseDuration:2.4,bladePose:st.variant,lastPose:st.action,vy:100,stride:1,hurt:0,run:.6}
+ const battle={save:game.save,ground:-1,x:400,y:440,face:n%2?-1:1,time:phase*2.4,poseStart:0,poseDuration:2.4,chain:st.variant,lastPose:st.action,vy:100,stride:1,hurt:0,run:.6}
  paint.hero(battle);assert.equal(draws,before+2)
 }
 assert.equal(seen.size,66)

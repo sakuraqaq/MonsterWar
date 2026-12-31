@@ -15,6 +15,7 @@ export function drawMotion(c:C,img:Art,f:Effect,p:number,job:number){
   }
   case 'thrust':
     c.scale(dir,1)
+    if(dy)c.rotate(dy)
     stamp(c,img,ch===33?51:job===8?59:job===7?156:48,r*q*.5,0,r*(.29+.92*q),ch===33?103:72,0,.83)
     return
   case 'rush':
