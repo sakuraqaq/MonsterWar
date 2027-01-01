@@ -32,6 +32,7 @@ function fightRooms(){
   for(const m of b.foes)if(b.active(m))b.hit(m,1e6)
   tick()
   if(b.finished)break
+  if(b.siege||b.binding&&b.inBossRoom&&!b.chamber.cleared)continue
   assert(b.chamber.cleared)
   const from=b.room
   key('Enter')
@@ -65,11 +66,37 @@ for(const platform of [false,true]){
    key('ArrowLeft');assert.equal(g.storyPage,index-1)
    key('Enter');assert.equal(g.screen,'story');assert.equal(g.storyPage,index)
   }
+  if(g.mustPromote){
+   assert.equal(q.id,10)
+   key('Enter');assert.equal(g.screen,'jobs');assert.equal(g.job,2)
+   key('Enter');assert.equal(g.save.trials[2],1)
+   key('Enter');assert.equal(g.screen,'fight');assert.equal(g.battle.dungeon,5)
+   if(platform){g.battle.kills=13;resolve()}else fightRooms()
+   assert.equal(g.save.trials[2],2)
+   const source=total()
+   key('Enter');assert.equal(g.screen,'jobs');key('Enter')
+   assert.equal(g.screen,'story');assert.equal(g.save.hero,2)
+   assert.equal(total(),source);assert.equal(g.save.trials[2],3)
+   assert(g.save.gear.enhanced[232]>=3)
+  }
   const before=total()
   key('Enter')
   const b=g.battle
   assert.equal(g.screen,'fight');assert.equal(b.dungeon,id);assert.equal(!b.chambers,platform)
-  if(platform){
+  if(q.front){
+   assert.equal(b.captain.id,q.front.enemy)
+   const {frames}=require("../assets/scripts/Architecture.ts")
+   assert(b.district.buildings.every(v=>frames[v.art]),"Every frontier building has an image")
+   assert.equal(b.epic,false)
+   if(q.id===21)assert(b.guard>0)
+  }
+  if(platform&&q.front){
+   for(let n=0;n<5&&!b.finished;n++){
+    for(const m of b.foes)if(b.active(m)&&m.hp>0)b.hit(m,1e6)
+    tick()
+   }
+   assert.equal(g.screen,'result')
+  }else if(platform){
    // Jumping/positioning is covered in check.cjs and check-atlas.cjs.
    if(q.goal==='cache'||q.goal==='hunt')assert(b.map.spawns.length>=goalCount(q,true))
    if(q.goal==='seal')assert(b.map.seals.some(a=>a.rune))
@@ -81,6 +108,16 @@ for(const platform of [false,true]){
   if(!platform&&q.goal==='cache')assert.equal(b.branchClears,1)
   const {bonus,missing}=g.storyReport
   assert.equal(missing,'')
+  if(q.id===9)assert(g.save.gear.enhanced[31]>=3)
+  if(q.id===13)assert(g.save.gear.enhanced[207]>=3)
+  if(q.id===16)assert(g.save.gear.enhanced[232]>=5)
+  if(b.siege)assert.equal(b.wave,3)
+  if(b.binding){
+   assert.equal(b.brokenLocks,3)
+   assert(b.captain.death<=0)
+   assert.equal(b.kills,b.mobs.filter(m=>m!==b.captain&&!m.hp).length)
+  }
+  if(q.front)assert.equal(g.save.completed[q.id],false)
   assert(bonus>=q.reward&&bonus>=needed(q.level))
   assert.equal(total(),before+b.xp+bonus)
   assert.equal(g.mainQuest,chapters[index+1])
@@ -88,17 +125,17 @@ for(const platform of [false,true]){
   const snapshot=raw
   g.collect();assert.equal(raw,snapshot)
   assert.equal(total(),before+b.xp+bonus)
-  if(!platform)console.log(q.level,dungeonName(id),'battle',b.xp,'story',bonus,'Lv.',progress(g.save).lv,'bank',g.save.story[0].held)
+  if(!platform)console.log(q.level,q.place,'battle',b.xp,'story',bonus,'Lv.',progress(g.save).lv,'bank',g.save.story[0].held)
   key('Enter')
   assert.equal(g.screen,'story');assert.equal(g.storyPage,Math.min(index+1,18))
   load();assert.equal(g.mainQuest,chapters[index+1])
   assert.equal(total(),before+b.xp+bonus)
   key('KeyQ')
  }
- assert(g.save.story[0].ending)
+ assert(g.save.story[g.save.hero].ending)
  key('Enter');assert.equal(g.screen,'road')
  g.atlas(21);key('Enter');resolve();assert.equal(g.storyReport,undefined)
- assert(g.save.story[0].ending)
+ assert(g.save.story[g.save.hero].ending)
  console.log(platform?'Platform':'Rooms','19 ordered chapter rewards, replays, save/resume, ending OK')
 }
 boot(4)
@@ -123,7 +160,7 @@ assert.equal(g.storyReport,undefined);assert.equal(g.mainQuest.index,1)
 console.log('Held XP conserved across overlevel, loss, alt, restart and replay. No skipped chapter.')
 for(const q of chapters.filter(q=>q.goal!=='clear')){
  for(const platform of [false,true]){
-  boot(q.level);g.save.platform=platform;key('KeyQ');key('Enter')
+  boot(q.level);if(q.goal==='seal')g.save.trials[2]=3;g.save.platform=platform;key('KeyQ');key('Enter')
   g.battle.kills=goalCount(q,platform)-1
   resolve()
   assert.equal(g.storyReport.bonus,0);assert(g.storyReport.missing)
@@ -151,3 +188,36 @@ resolve();assert.equal(g.storyReport,undefined)
 const damaged=fresh();damaged.story=[{held:-10,ending:true},{held:'5'},null]
 assert.deepEqual(migrate(damaged).story,fresh().story)
 console.log('Incomplete subgoals, transfer, training, epic, nested vault and invalid records OK')
+
+for(const platform of [false,true]){
+ boot(41);g.save.platform=platform;key('KeyQ');key('Enter')
+ const gate=g.battle
+ assert(gate.siege)
+ gate.finish(true);assert.equal(gate.finished,0)
+ gate.hp=1000000
+ for(let n=0;n<12000&&!gate.finished;n++)gate.tick(1/120,{})
+ assert.equal(gate.gateLife,0);assert.equal(gate.finished,-1)
+ g.collect();key('Enter');assert(g.battle.siege);assert.equal(g.battle.gateLife,100)
+ boot(55);g.save.platform=platform;key('KeyQ');key('Enter')
+ assert(g.battle.binding);assert.equal(g.battle.captain.id,67)
+ if(platform){
+  const b=g.battle
+  for(let j=1;j<=3;j++){b.hit(b.captain,1e6);assert.equal(b.brokenLocks,j)}
+  assert.equal(b.finished,1);assert.equal(b.kills,0)
+ }
+ for(const q of chapters.filter(q=>q.front)){
+   boot(q.level);g.save.platform=platform;g.atlas(q.id);key('Enter')
+   assert.equal(g.battle.front,undefined);resolve();assert.equal(g.storyReport,undefined);assert.equal(g.mainQuest,q)
+ }
+}
+const old=fresh()
+old.xp[0]=xp(60)
+old.story[0].ending=true;delete old.storyEdition
+const updated=migrate(old)
+assert(updated.bellEnding[0]);assert(!updated.story[0].ending)
+assert.equal(migrate(updated).xp[0],old.xp[0])
+boot(25)
+g.save.gear.stock=[30,31];g.save.gear.worn[0][6]=30;g.save.gear.enhanced[30]=12;g.save.gear.enhanced[31]=9
+key('KeyQ');key('Enter');fightRooms()
+assert.equal(g.save.gear.worn[0][6],30);assert.equal(g.save.gear.enhanced[30],12);assert.equal(g.save.gear.enhanced[31],9)
+console.log('Siege loss/retry, three bindings, ordinary route isolation, old finale and enhancement preservation OK')

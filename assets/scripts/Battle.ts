@@ -1,8 +1,8 @@
 import {sunId,sunRelease,sunStrikes,sunGrip,sunFlightTime,sunRadius} from './Sunlance';
 import {cleaveContact,artContact} from './Berserker';
-import {roomMap,roomTitles,doorway,roomView,platePosition,limitX,limitLane,firstWall,detour} from './Rooms';
+import {attackers,gateBattle,roomMap,roomTitles,doorway,roomView,platePosition,limitX,limitLane,firstWall,detour} from './Rooms';
 import {buildDistrict} from './Architecture';
-import {entryLevel,rankLimit,skillScale,armorAt,throughput,encounters,recovery} from './Dungeons';
+import {fronts,entryLevel,rankLimit,skillScale,armorAt,throughput,encounters,recovery} from './Dungeons';
 import {dungeonId,canVisit,needed,requirement} from './Content';
 import {epicReady,rollGear,itemName,quality,tones,codeFor,materialDrop,materials,mineralColors} from './Gear';
 import {beastBones} from './Beasts';
@@ -177,7 +177,7 @@ export class Battle {
         this.enteredAt=this.time;this.volleyAt=this.time+2.7;
         this.boss=this.inBossRoom?this.captain:null;
         this.sfx(this.inBossRoom?'roar':'start');
-        this.announce(this.inBossRoom?enemyName(this.captain!.id)+'   ·   '+encounters[this.rule][0]:
+        this.announce(this.inBossRoom?enemyName(this.captain!.id)+'   ·   '+(this.front?.tip??encounters[this.rule][0]):
             path.cells[to].cleared?'已清理   ·   '+this.roomName:this.roomName+(path.cells[to].side?'   ·   击败精英获取素材':''));
     }
     private roomStep(input:Input){
@@ -293,13 +293,41 @@ export class Battle {
     get minLevel(){return this.epic?50:entryLevel(this.dungeon)}
     get armor(){return this.training?0:armorAt(this.minLevel)}
     get output(){return throughput(this.st.gear.pen,this.armor)}
-    get rule(){return this.training||this.epic?-1:this.dungeon}
+    get rule(){return this.training||this.epic||this.front?-1:this.dungeon}
+    get front(){return this.campaign?fronts[this.stage]:undefined}
+    get siege(){return this.front?.enemy===46}
+    get binding(){return this.front?.enemy===67}
+    get brokenLocks(){
+        const m=this.captain;
+        return !this.binding||!m?0:m.hp===0?3:m.hp<=m.max/3?2:m.hp<=2*m.max/3?1:0;
+    }
+    wave=1;
+    gateLife=100;
+    private nextRam=12;
+    private defendGate(){
+        if(this.finished)return;
+        if(this.remaining===0){
+            if(this.wave===attackers.length){this.finish(true);return}
+            for(const foe of this.mobs)if(foe.pack===this.wave){foe.reserve=false;foe.awake=true}
+            this.wave++;
+            this.nextRam=this.time+12;
+            this.sfx('warning');
+            this.announce('第 '+this.wave+' 波  ·  '+(this.wave===3?'击破锻拳山魈':'敌军增援'));
+            this.heal(this.st.hp*.10);
+        }else if(this.time>=this.nextRam){
+            this.nextRam+=7;
+            this.gateLife=Math.max(0,this.gateLife-10);
+            this.sfx('crack');
+            this.announce('攻城槌撞击东门  ·  耐久 '+this.gateLife+'%');
+            if(!this.gateLife)this.finish(false);
+        }
+    }
     get rewardUnit(){
         const lv=this.minLevel,over=Math.max(0,this.st.lv-lv-3);
         return needed(lv)*(this.epic?1.1:Math.max(.15,1-over*.065));
     }
     get kit(){return this.save.kits[this.save.hero]}
-    get portal(){return !this.chambers&&!this.vault&&!this.training&&hasVault(this.stage)}
+    get portal(){return !this.front&&!this.chambers&&!this.vault&&!this.training&&hasVault(this.stage)}
     get portalDeck(){return portals[vaultIndex(this.stage)][0]}
     get portalX(){return this.map.decks[this.portalDeck].x+portals[vaultIndex(this.stage)][1]}
     get atPortal(){return this.portal&&this.ground===this.portalDeck&&Math.abs(this.x-this.portalX)<92}
@@ -395,21 +423,32 @@ export class Battle {
     collected=false;
     region = 0;
     damageTaken = 0;
-    constructor(public save: Save, public stage: number, public sfx: (type: string) => void, public practice=0, public vault=false, public epic=false,roomMode=false) {
+    constructor(public save: Save, public stage: number, public sfx: (type: string) => void, public practice=0, public vault=false, public epic=false,roomMode=false,public readonly campaign=false) {
         if(!practice&&!epic&&((vault&&!hasVault(stage))||!canVisit(save,this.dungeon)))
             throw new Error(requirement(this.dungeon));
         const special=practice>=66&&practice<=68;
         if((epic||special)&&!epicReady(save,stats(save).lv))throw new Error('转职且达到 50 级才能挑战史诗首领');
         if(epic&&(practice||vault||![6,13,20].includes(stage)))throw new Error('史诗副本入口无效');
-        this.map = vault?vaultCourse(stage):course(stage,practice);
-        this.region = regionId(stage);
-        if(roomMode&&!practice&&!epic){
-            this.chambers=roomMap(this.dungeon,this.map);
-            this.map=this.chambers.map;
+        if(campaign&&(!this.front||practice||epic||vault))throw new Error('无效的主线战场');
+        const zone=this.front?.map??stage;
+        this.map = vault?vaultCourse(stage):course(zone,practice);
+        this.region = regionId(zone);
+        if(this.siege){
+            const gate=gateBattle(this.map,roomMode);
+            this.map=gate.map;
+            if(roomMode)this.chambers=gate;
+        }else{
+            if(this.front)this.map.spawns.find(m=>m.captain)!.id=this.front.enemy;
+            if(roomMode&&!practice&&!epic){
+                this.chambers=roomMap(this.front?zone:this.dungeon,this.map);
+                this.map=this.chambers.map;
+            }
+        }
+        if(this.chambers){
             this.occupants=this.chambers.cells.map(()=>[]);
             this.volleyAt=4;
         }
-        this.district=buildDistrict(practice||this.chambers?-1:this.dungeon,this.map.decks,this.region,this.map.arena);
+        this.district=buildDistrict(practice||this.chambers?-1:this.front?.map??this.dungeon,this.map.decks,this.region,this.map.arena);
         if(epic){
             this.map.spawns=this.map.spawns.filter(f=>f.captain);
             this.map.spawns[0].id=66+this.region;
@@ -427,9 +466,10 @@ export class Battle {
             const mode = modeFor(id);
             const elite=!!sp.elite&&id<66;
             const prior=enemyLife(stage,id,elite,sp.captain,vault);
+            const leader=this.front&&!this.siege&&sp.captain;
             const marathon=!vault&&(stage%7===6||stage===21);
             const endurance=boss?(marathon?1.85:vault?2.55:3.35):elite?2.5:1.9;
-            const base=epic?[88000,109000,132000][this.region]:this.chambers?Math.round(prior*endurance):prior;
+            const base=epic?[88000,109000,132000][this.region]:leader?Math.round([28500,35000,48000][this.region]*(this.chambers?1.45:1)):this.chambers?Math.round(prior*endurance):prior;
             // Veteran enemies have a minimum strength for returning high-level parties.
             const baseline=Math.round(35*(1+.052*(this.st.lv-1)+.035*this.st.rank));
             const max=practice?999999:!this.veteran?base:
@@ -441,14 +481,28 @@ export class Battle {
                 stun:0,flash:0,wind:0,aim:0,move:0,pattern:0,age:id,anim:0,death:0,burn:0,
                 mark:0,launch:0,gait:0,pace:0};
             this.mobs.push(f);
+            if(this.siege){
+                f.pack=this.mobs.length<=attackers[0].length?0:this.mobs.length<=attackers[0].length+attackers[1].length?1:2;
+                f.awake=true;
+            }
             if(pos)this.occupants[pos.cell].push(f);
             if(sp.captain)this.captain=f;
             if (boss&&!this.chambers)this.boss = f;
         }
+        if(this.siege){
+            this.boss=null;
+            this.announce('守住东门  ·  12 秒后攻城槌开始撞门');
+            return;
+        }
+        if(this.campaign&&stage===21){
+            this.guard+=Math.round(this.st.hp*.45);
+            this.announce('地脉之主  ·  岩晶护盾');
+        }else if(this.binding)this.announce('击碎三道火锁  ·  不要伤及地脉之主');
         if(this.chambers){
             if(!this.dungeon)this.announce('↑ / ↓  绕过路障，利用掩体挡住直射攻击');
             return;
         }
+        if(this.front)return;
         if(vault)this.announce(powerUse[this.region]);
         else if(!practice&&!this.boss)
             this.announce(['击败守卫  ·  跃过断桥','击败两名金标精英','小心伏兵  ·  留意身后','清场并触碰高台符印','逐台越险  ·  击败两名精英','围猎精英  ·  躲开地面预警'][stage%7]);
@@ -548,7 +602,25 @@ export class Battle {
         }
         const crit=Math.random()<chance,n=Math.max(1,Math.round(this.st.atk*mult*this.output*(crit?critical:1)));
         if(gear.full&&job===2)this.heal(Math.min(m.hp,n)*(legend?.07:.04));
-        m.hp = Math.max(this.training?1:0, m.hp - n);
+        const tether=this.binding&&m===this.captain;
+        const locks=tether?this.brokenLocks:0;
+        // The target bar in this fight measures the collars, not the guardian's life.
+        // An overpowered strike can break just one of the three locks.
+        const floor=tether?Math.floor(m.max*(2-locks)/3):this.training?1:0;
+        m.hp = Math.max(floor, m.hp - n);
+        if(tether&&this.brokenLocks>locks){
+            this.sfx('crack');
+            this.announce(m.hp?'火锁破碎  ·  还剩 '+(3-this.brokenLocks)+' 道':'地脉之主  ·  缔结盟约');
+            if(!m.hp){
+                m.burn=m.wind=m.anim=m.move=m.mark=m.flash=m.pace=m.stun=0;
+                m.cd=10;
+                this.hazards=[];this.shots=[];this.queue=[];
+                this.effect('burst',m.x,m.y-m.height*.5,218,'#98fada',.65);
+                this.sfx('heal');
+                if(!this.chambers)this.finish(true);
+                return;
+            }
+        }
         m.flash = .115;
         m.stun = Math.max(m.stun, m.boss ? 0 : m.elite ? (m.wind>0?0:stun*.42) : stun);
         if(m.elite&&m.hp>0&&m.hp<=m.max*.55&&m.hp+n>m.max*.55){
@@ -559,7 +631,7 @@ export class Battle {
         }
         if (fire)
             m.burn = 2;
-        if (m.boss && m.hp < m.max * .48 && m.hp + n >= m.max * .48 && m.hp > 0) {
+        if (!tether && m.boss && m.hp < m.max * .48 && m.hp + n >= m.max * .48 && m.hp > 0) {
             this.announce('首领狂暴  ·  攻势加快');
             this.sfx('rage');
             this.effect('burst', m.x, m.y - 110, 175, '#ff6541', .45);
@@ -589,7 +661,7 @@ export class Battle {
             this.kills++;
             if(kit.includes(2))this.heal(this.st.hp*.03);
             // Summons are never equipment sources, even when spawned by an epic boss.
-            const paid=!this.training&&(!this.epic||m===this.captain);
+            const paid=!this.training&&(!this.epic||m===this.captain)&&(!this.front||this.map.spawns.length>this.mobs.indexOf(m));
             if(paid){
                 const boss=m===this.captain,lv=this.minLevel;
                 const pay=boss?32+lv*2.3:m.elite?14+lv*.83:6+lv*.39;
@@ -603,7 +675,7 @@ export class Battle {
                 this.coins+=coins;
                 this.text(m.x,m.y-30,'金币 +'+coins,'#ffcd62',17);
                 this.sfx('coin');
-                if(this.chambers&&!boss){
+                if((this.chambers||this.siege)&&!boss){
                     // Round cumulative XP, so even early patrols with small fractional shares count.
                     const perFoe=this.rewardUnit*.29/(this.map.spawns.length-1);
                     const n=this.kills-Number(this.captain?.hp===0);
@@ -622,7 +694,7 @@ export class Battle {
             }
             if(kit.includes(3))for(let j=0;j<this.cool.length;j++)this.cool[j]=Math.max(0,this.cool[j]-.6);
 
-            if(!this.chambers&&m.elite&&!this.barrier&&!m.boss){
+            if(!this.siege&&!this.chambers&&m.elite&&!this.barrier&&!m.boss){
                 this.announce(this.warden?'封锁解除  ·  前往下一道关隘':'精英已击败  ·  进入光门');
                 this.sfx('checkpoint');
             }
@@ -630,19 +702,19 @@ export class Battle {
             this.effect('burst', m.x, m.y - m.height / 2, m.boss ? 200 : 75, '#ffe9af', .46);
             this.sparks(m.x, m.y - 55, '#ffd172', 20);
             this.sfx(m.boss?'bossDown':'kill');
-            if (m.boss&&!this.chambers) {
+            if (m.boss&&!this.chambers&&!this.siege) {
                 this.slow = .13;
                 this.finish(true);
             }
         }
     }
     finish(ok: boolean) {
-        if (this.finished||this.training||(ok&&this.captain?.hp!==0))
+        if (this.finished||this.training||(ok&&(this.captain?.hp!==0||this.siege&&(this.wave!==3||this.remaining>0||this.gateLife<=0))))
             return;
         this.finished = ok ? 1 : -1;
         this.resultDelay = .8;
         if (ok) {
-            const first=!this.epic&&(this.vault?!this.save.clearedVaults[vaultIndex(this.stage)]:!this.save.practiceWins[this.save.hero][this.stage]);
+            const first=!this.epic&&!this.campaign&&(this.vault?!this.save.clearedVaults[vaultIndex(this.stage)]:!this.save.practiceWins[this.save.hero][this.stage]);
             this.xp+=Math.round(this.rewardUnit*((this.epic?.58:this.map.arena&&!this.chambers?.50:.40)+(first?.46:0)));
         }
     }
@@ -1369,7 +1441,7 @@ export class Battle {
     private repair=0;
     private repairArmor(dt:number){
         const m=this.captain;
-        if(!m||!m.hp||m.hp===m.max||!this.active(m)||this.finished)return;
+        if(this.binding||!m||!m.hp||m.hp===m.max||!this.active(m)||this.finished)return;
         const rate=recovery(this.st.gear.pen,this.armor);
         if(!rate)return;
         this.repair+=dt;
@@ -1476,12 +1548,13 @@ export class Battle {
             const phase=this.surge,region=this.region,aim=this.x,damage=42+region*12;
             this.sfx('warning');m.cd=phase===2?3.25:2.72;
             this.announce(['蛛网围猎  ·  穿过空隙','晶潮合拢  ·  跳过地刺','熔火追猎  ·  持续移动','巢核震荡  ·  跳过冲击波'][region]);
+            const origin=this.chambers?clamp(this.x-640,0,this.map.length-1280):0;
             if(region===0){
-                for(let j=0;j<5;j++)this.danger(110+j*265,85,1.14+j*.14,'web',damage);
+                for(let j=0;j<5;j++)this.danger(origin+110+j*265,85,1.14+j*.14,'web',damage);
                 if(phase===2)this.danger(aim,116,2.46,'slam',damage);
             }else if(region===1){
                 for(let j=0;j<4;j++)for(const xx of [80+j*160,1200-j*160])
-                    this.danger(xx,80,.92+j*(phase===1?.27:.18),'spike',damage);
+                    this.danger(origin+xx,80,.92+j*(phase===1?.27:.18),'spike',damage);
             }else if(region===2){
                 for(let j=0;j<3+phase;j++)this.after(.37*j,()=>this.danger(this.x,102,.88,'flame',damage));
             }else{
@@ -1688,7 +1761,8 @@ export class Battle {
         if (!this.finished && (manual || this.save.auto&&!moving))this.normal(manual);
         this.physics(real, input);
         if (this.finished)return;
-        if(this.chambers)this.roomStep(input);
+        if(this.siege)this.defendGate();
+        else if(this.chambers)this.roomStep(input);
         if(this.finished)return;
         this.doors();
         this.towers();

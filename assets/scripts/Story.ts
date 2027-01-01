@@ -1,74 +1,99 @@
 import type {Battle} from './Battle';
-import {Save,progress,needed,dungeonBoss,enemyName} from './Content';
-import {entryLevel} from './Dungeons';
-import {maxLevel} from './Gear';
+import {Save,progress,needed,dungeonName,dungeonBoss,enemyName} from './Content';
+import {entryLevel,fronts} from './Dungeons';
+import {branches,baseJobs} from './World';
+import {maxLevel,codeFor,quality,enhancement,promoted,receive,itemName} from './Gear';
 
 type Goal = 'clear' | 'cache' | 'hunt' | 'seal';
-export const acts=['林中失踪者','水晶里的声音','重铸归钟','第七声归钟'];
-// Dungeon IDs are shared by both combat modes. A side gate has its own ID.
+export const saga='曦光不灭',honor='曦光守护者';
+export const acts=['转生与兽潮','矿火淬刃','熔岩围城','三王决战'];
 const script:[number,number,string,Goal,string,string][]=[
-    [0,0,'无人敲响的钟','clear',
-     '天还没亮，营地的归钟就响了六声。可钟舌昨晚就被偷走了。守夜人看见狼人叼着它跑进了前哨。把它夺回来！',
-     '狼人的行囊里有六枚巡夜徽章。背面的血还没干。'],
-    [2,5,'月下的第七人','cache',
-     '这六个兵都是我带出来的。那晚我亲眼看见他们出门，队尾还有个提灯的孩子。找找他们留下的哨册。',
-     '哨册末页多了一行小字。第七人，见习信使阿遥。'],
-    [22,4,'树梢上的信','clear',
-     '有封没写地址的信，挂在风铃古树的最高处。树人不许任何人靠近。你听，铃声像不像有人在喊姐姐？',
-     '信里画了六个笼子，落款是一只歪歪扭扭的小鹿。'],
-    [4,0,'向东的脚印','clear',
-     '这只小鹿……阿遥是我妹妹。我让她留在营地，她还是跟去了。断桥上的脚印只到一半，替我去对岸看看。',
-     '桥下系着一条红围巾，打的是巡夜队求援用的绳结。'],
-    [5,2,'黑暗中的点名','hunt',
-     '隔着石墙，我听见六个人依次报到。每响一声，暗影军团就往墙里钉一枚铁楔。冲开包围，我来拔楔子。',
-     '石墙后只剩六道影子。铁楔上都刻着黑铁巢庭的印记。'],
-    [6,1,'铁卫的心跳','clear',
-     '铁甲卫胸前那块铜，是我给营地打的钟舌。听准两次重击之间的空隙，把它从那身铁皮里解下来。',
-     '钟舌里传来阿遥的低语。“姐姐，他们把人运进矿山了。”'],
+    [0,0,'死后第一夜','clear',
+     '醒醒，听得见吗？这里是曦光镇。你从转生阵里摔下来，差点把我家的面包摊砸了。等等……狼人冲进前哨了！',
+     '“别关东门！外头还有人。给我一把趁手的家伙！”'],
+    [2,5,'最后一辆车','cache',
+     '你救回了半条街的人。还有一车孩子没回来。去月下兽径找车队的路标，我带人接应。只要我还站着，东门就开着。',
+     '最后一辆马车冲过城门。车底垂下一根绷紧的紫丝。'],
+    [22,4,'牵狼的线','clear',
+     '看，狼脖子上也有这种丝。昨晚我割断一根，那头狼就掉头往林子里逃。丝线都连着风铃古树，树上的东西归你了。',
+     '蛛丝断开，树人松开了手。树皮下烙着一顶燃烧的王冠。'],
+    [4,2,'桥上还有人','clear',
+     '猎人要烧桥挡住兽潮，偏偏铜锤还押着一车铁胚在桥对面。你去拦住骨刀魔，我撑住绞盘。别忘了，你答应过不落下一个人。',
+     '“救命之恩先欠着。等回了镇，第一把新武器给你打！”'],
+    [5,5,'林中军旗','hunt',
+     '兽群往南跑，穿黑甲的却往北走。有人趁我们救人，运了一整窝蛛卵进回廊。跟我截断车队，看看是谁在给蛛母喂食。',
+     '军旗上的火冠和树皮上的烙印一模一样。熔岩军团来了。'],
+    [6,1,'折刃','clear',
+     '蛛母缩回了地底。堵在巢口的铁甲卫，穿的正是熔岩军团的黑钢。别跟盾牌硬碰，等它举拳，绕到身后去！',
+     '“刃口崩了？铁卫那面盾都让你劈开了！走，去矿里取晶。”'],
 
-    [7,3,'矿脉在说话','clear',
-     '把钟舌贴在耳边。水晶会记住附近的声音，隘口的晶泥兽吞下了押送队伍经过的那段路。',
-     '晶泥散尽，地上显出两行车辙。一行通往矿井，一行原地消失。'],
-    [9,4,'六盏矿灯','cache',
-     '矿车有去无回，灯油却每天都有人领。把矿井的领用簿带回来，我想看看是谁还在替他们点灯。',
-     '六盏灯用的是同一个签名。阿遥还活着。'],
-    [10,3,'把影子还给人','seal',
-     '棱镜把人的声音和影子分开了。点亮祭坛的符印，别让护卫碰到那些影子。它们还记得主人。',
-     '六道影子同时抬手，指向一架早已停转的升降台。'],
-    [11,5,'第七层','clear',
-     '升降台只有六个刻度。我把耳朵贴上去时，底下有人用刀柄敲了七下。让守护者把路让开。',
-     '轿厢沉入第七层。门背面是阿遥刻下的三个字。“别敲钟。”'],
-    [12,2,'龙骨间的呼救','hunt',
-     '有人拿巡夜队的声音诱我们开门。听口令，先清掉地龙身边的伏兵。真正的巡夜队员会等你问第二遍。',
-     '第二遍口令响起，六人走出石门。“信使去了矿心，快！”'],
-    [13,0,'一封迟到的家书','clear',
-     '她把信封在紫晶魔兽的心口。我能认出她的字。替我把信取出来，这一次我想自己读。',
-     '“姐，巢核借钟声吃掉人的名字。我把自己的换给了它。”'],
+    [7,1,'断刃入矿','clear',
+     '普通钢铁砍不穿魔王的铠甲。紫晶能把热量导出去，熔岩也烧不坏它。先替我清掉隘口的晶泥兽，让第一车矿石运回来。',
+     '矿车里滚出一截烧红的锁链。断口还在渗着紫色的血。'],
+    [9,1,'第一炉紫晶','cache',
+     '还记得桥上那车铁吗？炉子已经热了。帮我从物资库取回紫晶母矿，我把这车铁里最好的那一块锻给你。',
+     '“试试手感。紫晶入刃，连黑钢都能切开了。”'],
+    [10,3,'星盘转职','seal',
+     '你问怎样才能挡住一支军队？先选好自己要走的路。完成转职试炼，再点亮棱镜祭坛。让这把新武器认得你的力量。',
+     '星盘映出了地底的火光。数万支火把正朝曦光镇移动。'],
+    [11,4,'脚下的军队','clear',
+     '我把耳朵贴在矿轨上听了一夜。每隔十息，地下就传来一阵脚步声。搭升降台下去看看，千万别让他们摸到镇子的地基。',
+     '脚下是一条行军隧道。尽头的铁门上，刻着东门的门徽。'],
+    [12,2,'撑住矿顶','hunt',
+     '岩层快塌了！地龙一直拿背顶着洞口，给矿工留路。清掉冲进来的魔物，我把最后一批伤员抬上去。',
+     '矿工拉住我。“别杀地脉之主。替我们撑住整座山的，是它。”'],
+    [13,3,'锁在山下的王','clear',
+     '熔冠君王用三道火锁驱使地脉之主凿穿山腹。替我打倒看守锁链的紫晶魔兽！只要拿到锁芯，就有办法救它。',
+     '锁芯刚到手，东门的求援焰就升起来了。“全军回防！”'],
 
-    [14,1,'不肯熄灭的火','clear',
-     '有个法子。铸一口只认自己人声音的钟。哨塔的山魈守着一炉百年没灭的炭，我需要一捧火种。',
-     '炭火遇见旧钟舌，火星竟排成一只奔跑的小鹿。'],
-    [16,1,'缺角的铜模','cache',
-     '工坊的旧铜模还在，缺角正好能嵌进那六枚徽章。替我把模子找回来。我要让每一声都叫得出名字。',
-     '铜模的内壁还有第七处凹槽，恰好能放下一枚信使印。'],
-    [28,4,'井底的鹿印','clear',
-     '信使把印章藏在最烫的地方。她知道魔物怕火。穿过灰烬熔井，取回那枚小鹿印，别烫着手。',
-     '小鹿印嵌入铜模，一口新钟在炉火里慢慢成形。'],
-    [18,5,'扛钟上天梯','clear',
-     '六个人都救出来了，谁也说不出她叫什么。他们坚持要一起扛钟。天梯上的翠甲斧犀就交给你了。',
-     '六人抬着钟登上最后一级台阶。圣殿里传来一阵刺耳的琴声。'],
-    [19,3,'让圣殿安静','hunt',
-     '管风琴在替巢核唱歌。每多唱一节，就会有人忘记自己为何而来。拆散它的合唱队，让新钟的声音传过去。',
-     '琴声停了。六个巡夜人第一次齐声喊出了阿遥的名字。'],
-    [20,2,'六声之后','clear',
-     '每敲一次钟，狱獒就会扑向敲钟的人。挡住它，给六个巡夜人一点时间。第七声，留给蕾娜。',
-     '第六声落下，王座裂开。旧巢深处有人轻轻拉住了钟绳。'],
+    [14,5,'东门不能关','clear',
+     '主力从地道杀出来了！还有两百多人挤在门外。我要把他们全接进来。你守东门，挡住三波冲锋，别让攻城槌砸穿门板！',
+     '最后一个孩子跨过门槛。墙头传来一片欢呼。“全进来了！”'],
+    [16,1,'把炮口转过来','cache',
+     '城墙挨不住下一轮炮击。赤铜工坊里还有一门旧炮，缺了引火栓。替我从军团的物资库抢回来，我要用它轰开旧水闸。',
+     '一炮轰穿闸门。被截断十年的河水，冲进了镇外的引水渠。'],
+    [28,5,'让河水进来','clear',
+     '水还差最后一段！熔井里的釉火鹤守着泄洪口。你去打通它，我带人把军团引到干河床上。听见我的号角，就放水！',
+     '白汽漫过战场，熔岩凝成了黑石。城守住了。该我们出击了。'],
 
-    [21,0,'轮到你回家了','clear',
-     '我一直记着她临走前说的话。她说，等大家都到齐，姐姐就敲最后一下。帮我打碎巢核，我来敲钟。',
-     '第七声里，阿遥推开营地的门。“姐，你又把粥煮糊了。”']
+    [18,2,'蛛母伏诛','clear',
+     '魔王撤了，蛛母却在森林里织第二张网。沿着紫丝杀回去，别让它再驱使一头狼。它的獠牙能咬断火锁，记得带回来。',
+     '“蛛母死了，狼群也散了。快，把那对獠牙交给瑟琳！”'],
+    [19,3,'斩锁不斩王','clear',
+     '我把蛛牙嵌进了锁芯。瞄准地脉之主身上的三道火锁，别伤它的心脏。它能听懂我们说话。你试着叫它一声。',
+     '巨兽低下头。“人类，坐稳了。我带你去找那个给我上锁的人。”'],
+    [20,5,'踏破王座','clear',
+     '地脉之主顶开了熔岩城门。三首狱獒守在王座前，身后连着给魔王供火的地炉。你去斩断火源，我守住你的退路。',
+     '地炉熄灭，王座缓缓沉入岩浆。熔冠君王拔出了战斧。'],
+    [21,0,'这次一起回家','clear',
+     '转生阵又亮了！魔王要烧掉全镇，换你一个人回到前世。你在火场里没能走出那扇门……这次，我们都在门口等你。',
+     '熔冠君王倒下了。东门还开着。“欢迎回家。”']
 ];
 
+// The player's line stays visible while choosing a challenge and on review.
+const replies=[
+    '我明明死在那场大火里了。这双手……是谁的？',
+    '我去推车。你替我把门撑住。',
+    '先割线。它们跑得比咱们还急，准是在逃命。',
+    '上辈子那扇门，我差一步没赶上。今天我来拉。',
+    '蛛母在前面赶兽群，军团就能从背后偷袭。',
+    '盾留给我。等它举拳，你们就冲过去。',
+    '铜锤，矿井这么深，哪儿来的铁水？',
+    '多打一把吧。守门那个小兵，刀比我的还钝。',
+    '上一次，我只能护住身后一个人。我要守住整座镇。',
+    '别点火把。往下看……底下已经亮得像白天了。',
+    '先走！我跟它一起撑。',
+    '我会回来给你解开。活着等我。',
+    '先放人进来！谁也不许落闸！',
+    '炮口往左三尺。水闸后头，就是旧河床。',
+    '珂拉，等你过了桥，我才会放水。',
+    '撤掉火把。我听得见它在网上爬。',
+    '地脉之主，看着我。我答应过要回来。',
+    '这一回换你开路了，老伙计。',
+    '我已经到家了。'
+];
+export const homecoming='那天你问我，城门还要开多久。现在我可以答你了。只要还有一个人没回家，这扇门就开着。';
+export const homeReply='那我去换岗。明天早上，记得叫我吃饭。';
 const thresholds=[0,0];
 for(let lv=1;lv<maxLevel;lv++)thresholds[lv+1]=thresholds[lv]+needed(lv);
 export const chapters=script.map(([id,actor,title,goal,intro,after],index)=>{
@@ -77,13 +102,13 @@ export const chapters=script.map(([id,actor,title,goal,intro,after],index)=>{
     // A normal first clear contributes about 1.3 levels. Cover the rest even
     // on a short route, an already explored vault, or a low-XP victory.
     const reward=next?Math.max(needed(level),thresholds[end+1]-thresholds[level]-Math.round(needed(level)*1.3)):needed(maxLevel)*3;
-    return {index,id,actor,title,goal,intro,after,level,end,reward,act:Math.floor(index/6)};
+    return {index,id,actor,title,goal,intro,after,reply:replies[index],level,end,reward,act:index<6?0:index<12?1:index<15?2:3,front:fronts[id],place:fronts[id]?.place??dungeonName(id)};
 });
 export type Chapter=typeof chapters[number];
 export const chapterNumber=(q:Chapter)=>String(q.index+1).padStart(2,'0');
 export const levelSpan=(q:Chapter)=>'Lv. '+q.level+(q.end===q.level?'':' – '+q.end);
 export const rewardText=(q:Chapter)=>'经验  '+(q.end===maxLevel?'+':'≥ ')+q.reward;
-const clues=['巡夜哨册','领用簿','旧铜模'];
+const clues=['车队路标','紫晶母矿','引火栓'];
 
 // The level itself identifies the active chapter, including for pre-story saves.
 // Only the last quest has no following level to mark its completion.
@@ -94,13 +119,14 @@ export function currentChapter(s:Save){
 }
 export const goalCount=(q:Chapter,platform:boolean)=>q.goal==='cache'?(platform?10:1):platform?8:24;
 export function mission(q:Chapter,platform:boolean){
+    if(q.front)return q.id===14?'守住东门，击退三波敌军':q.id===19?'破除三道火锁，降服地脉之主':'击杀'+enemyName(q.front.enemy);
     if(q.goal==='cache'&&!platform)return '在物资库找回'+clues[q.act]+'并通关';
     if(q.goal==='hunt'||q.goal==='cache')return '击败 '+goalCount(q,platform)+' 名敌人并通关';
     if(q.goal==='seal')return (platform?'点亮沿途全部符印':'踩亮首领房金色符印')+'并通关';
     return '击败'+enemyName(dungeonBoss(q.id))+'并通关';
 }
 export function isTarget(q:Chapter|undefined,b:Battle):q is Chapter{
-    return !!q&&!b.epic&&!b.training&&b.dungeon===q.id;
+    return !!q&&!b.epic&&!b.training&&b.dungeon===q.id&&b.front===q.front&&!needsTrial(b.save,q);
 }
 function doneCount(q:Chapter,b:Battle){
     if(q.goal==='cache'&&b.chambers)return b.branchClears;
@@ -111,12 +137,14 @@ function doneCount(q:Chapter,b:Battle){
 export function remainingGoal(q:Chapter,b:Battle){
     const n=doneCount(q,b);
     if(q.goal==='seal')return n?'':b.chambers?'踩亮首领房金色符印':'点亮沿途全部符印';
-    if(q.goal==='clear')return n?'':'击败'+enemyName(dungeonBoss(q.id));
+    if(q.goal==='clear')return n?'':mission(q,!b.chambers).replace('并通关','');
     const need=goalCount(q,!b.chambers);
     if(n>=need)return '';
     return q.goal==='cache'&&b.chambers?'清理物资库  0 / 1':'击败敌人  '+n+' / '+need;
 }
 export function battleHint(q:Chapter,b:Battle){
+    if(b.binding)return '已破除 '+b.brokenLocks+' / 3 道火锁';
+    if(b.siege)return '第 '+b.wave+' / 3 波   ·   城门耐久 '+b.gateLife+'%';
     const todo=remainingGoal(q,b);
     if(todo)return todo+'   ·   通关';
     if(b.finished===1)return '任务达成';
@@ -128,7 +156,20 @@ export function searchDoor(q:Chapter|undefined,b:Battle){
     if(!isTarget(q,b)||q.goal!=='cache'||!b.chambers||b.branchClears)return;
     return b.chamber?.doors.find(d=>b.chambers!.cells[d.to].side)?.to;
 }
-export type StoryReport={chapter:Chapter;bonus:number;missing:string};
+export function needsTrial(s:Save,q:Chapter|undefined){
+    return q?.goal==='seal'&&baseJobs.includes(s.hero)&&!branches(s.hero).some(id=>s.trials[id]===3);
+}
+// The forge guarantees a minimum upgrade. Never replace a player's existing
+// equipment or lower any previously earned enhancement.
+export function forgeGift(s:Save,slot:number,rank=3){
+    const g=s.gear,row=g.worn[s.hero],worn=row[slot],grade=promoted(s)?2:1;
+    const id=worn>=0&&quality(worn)>=grade?worn:codeFor(s.hero,slot,grade);
+    if(!g.stock.includes(id))receive(g,id);
+    g.enhanced[id]=Math.max(rank,enhancement(g,id));
+    if(worn<0)row[slot]=id;
+    return itemName(id)+' +'+g.enhanced[id]+(row[slot]===id?'   ·   已穿戴':'   ·   按 U 换装');
+}
+export type StoryReport={chapter:Chapter;bonus:number;missing:string;gift:string};
 export function settleExperience(s:Save,b:Battle):StoryReport|undefined{
     const j=s.hero,record=s.story[j],q=currentChapter(s);
     let boundary=q?.end??maxLevel;
@@ -143,7 +184,8 @@ export function settleExperience(s:Save,b:Battle):StoryReport|undefined{
             boundary=next?.end??maxLevel;
             if(!next)record.ending=true;
         }
-        report={chapter:q,bonus,missing};
+        const gift=bonus&&(q.id===9||q.id===13||q.id===16)?forgeGift(s,q.id===13?1:6,q.id===16?5:3):'';
+        report={chapter:q,bonus,missing,gift};
     }
     // Store surplus separately so a farming run never skips a chapter.
     const limit=boundary<maxLevel?thresholds[boundary+1]-1:Infinity;
@@ -151,3 +193,27 @@ export function settleExperience(s:Save,b:Battle):StoryReport|undefined{
     record.held=earned-s.xp[j];
     return report;
 }
+
+// Story paintings in chapter order, with a final homecoming panel.
+export const chapterArt:[string,number,number,number][]=[
+    ["frontier25",1,3,3],
+    ["frontier24",1,3,3],
+    ["frontier24",2,3,3],
+    ["frontier25",3,3,3],
+    ["frontier24",4,3,3],
+    ["frontier25",5,3,3],
+    ["frontier24",6,3,3],
+    ["frontier23",1,3,3],
+    ["frontier24",8,3,3],
+    ["frontier14",1,2,3],
+    ["frontier14",3,2,3],
+    ["frontier25",6,3,3],
+    ["dawn2",0,2,2],
+    ["dawn2",1,2,2],
+    ["dawn2",2,2,2],
+    ["dawn2",3,2,2],
+    ["dawn3",0,2,2],
+    ["dawn3",1,2,2],
+    ["dawn3",2,2,2],
+    ["dawn3",3,2,2]
+];

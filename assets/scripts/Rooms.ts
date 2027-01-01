@@ -197,3 +197,19 @@ export function roomMap(id:number,base:MapData){
     });
     return {map,positions,cells,end};
 }
+
+// Both control modes defend the same gate. Only one wave can act or take hits.
+export const attackers=[[38,39,40,38],[41,43,44,39,40],[39,40,41,46]];
+export function gateBattle(base:MapData,depth:boolean){
+    const width=depth?1600:1280;
+    const map:MapData={...base,spawns:[],length:width};
+    map.decks[0].w=width;
+    const cells:Chamber[]=[{x:0,y:0,doors:[],side:false,cleared:false,theme:1,width,groups:3,obstacles:[]}];
+    const positions:ReturnType<typeof roomMap>['positions']=[];
+    attackers.forEach((group,pack)=>group.forEach((id,i)=>{
+        const captain=id===46;
+        map.spawns.push({id,at:610+i*117,deck:0,reserve:pack>0,elite:captain||i===2,captain});
+        positions.push({cell:0,pack,lane:depth?[420,487,554,505,389][i]:498,flank:i%3-1});
+    }));
+    return {cells,end:0,map,positions};
+}

@@ -16,7 +16,7 @@ import {lion} from './Lion';
 import {beast} from './Beasts';
 import {Action,battleZoom,heroScale,duration} from './Tracks';
 import { Game } from './Game';
-import {acts,chapters,chapterNumber,levelSpan,rewardText,mission,isTarget,battleHint,searchDoor} from './Story';
+import {saga,honor,chapterArt,homecoming,homeReply,acts,chapters,chapterNumber,levelSpan,rewardText,mission,isTarget,battleHint,searchDoor} from './Story';
 import { W, H, clamp, stats, heroes, needed, regionId, stageCode, titles, regions, colors, range, enemyName, isArena } from './Content';
 
 import { drawMotion } from './Motion';
@@ -344,18 +344,18 @@ export class Paint {
         this.reg('guide',end-276,86,276,67);
         const distance=gates[i].x-w.x;
         const q=g.mainQuest,trial=activeTrial(s),trying=trial!==undefined&&trials[trial][0]===i;
-        const secret=!trying&&q&&q.id>=22;
-        this.txt((trying?'试炼  ':secret?'秘境入口  ':s.completed[i]?'回访  ':'前往  ')+stageCode(i)+'   '+titles[i],end-259,106,17,ivory,'left',750,true);
-        this.txt(Math.abs(distance)<116?'已抵达':(distance>0?'向东  ›  ':'向西  ‹  ')+Math.round(Math.abs(distance)/10)+' m',end-259,134,15,gray);
-        this.txt('寻路  N',end-18,134,15,gold,'right',700);
+        const secret=!trying&&q&&q.id>=22,front=!trying&&q?.front;
+        this.txt(front?'主线战场  ·  '+front.place:(trying?'试炼  ':secret?'秘境入口  ':s.completed[i]?'回访  ':'前往  ')+stageCode(i)+'   '+titles[i],end-259,106,17,ivory,'left',750,true);
+        this.txt(front?'打开主线出发':Math.abs(distance)<116?'已抵达':(distance>0?'向东  ›  ':'向西  ‹  ')+Math.round(Math.abs(distance)/10)+' m',end-259,134,15,gray);
+        this.txt(front?'主线  Q':'寻路  N',end-18,134,15,gold,'right',700);
         const sy=town?117:170,held=s.story[s.hero].held;
         const hot=this.reg('story',left,sy,318,82);
         this.box(left,sy,318,82,this.grad(left,sy,318,0,hot?'#614625f5':'#2c241ef2','#071426ed'),hot?ivory:'#c69a5e',9);
         this.bell(left+32,sy+28,.77);
-        this.txt(q?'主线  '+chapterNumber(q)+'   '+q.title:'归钟人   ·   主线完结',left+56,sy+26,18,ivory,'left',810,true);
+        this.txt(q?'主线  '+chapterNumber(q)+'   '+q.title:honor+'   ·   主线完结',left+56,sy+26,18,ivory,'left',810,true);
         this.box(left+273,sy+12,30,28,'#161d29',gold,5);
         this.txt('Q',left+288,sy+26,16,gold,'center',750);
-        this.txt(q?dungeonName(q.id):'第七声归钟',left+18,sy+59,16,gray,'left',650);
+        this.txt(q?q.place:saga,left+18,sy+59,16,gray,'left',650);
         this.txt(!q?'回顾故事':held?'暂存经验  '+held:'主线'+rewardText(q),left+299,sy+59,15,gold,'right',680);
         if(!town){
             const start=townWidth+w.zone*roadWidth;
@@ -399,29 +399,27 @@ export class Paint {
     private story(){
         const c=this.ctx,g=this.game,s=g.save,v=this.v,t=g.time,q=chapters[g.storyPage];
         const current=g.mainQuest,recap=q!==current,ending=!current&&q.index===g.latestPage;
-        const col=colors[q.act],resident=residents[q.actor],x=963;
+        const col=colors[q.act],resident=residents[q.actor],mentor=!recap&&g.mustPromote;
         const sky=this.img[ending?'town':['wood','mine','abyss','crypt'][q.act]];
         const scale=Math.max(v.w/sky.width,v.h/sky.height);
         c.drawImage(sky,640-sky.width*scale/2,360-sky.height*scale/2,sky.width*scale,sky.height*scale);
         this.fillScreen(this.grad(v.x,0,v.w,0,'#050c19fe','#081326f5','#0b1526cb','#10142053','#060f2077'));
         this.fillScreen(this.grad(0,v.y,0,v.h,'#060913ac','#06112100','#050d1a27','#040913f2'));
-        this.light(x,310,343,col+'52');
-        // Brass chapter dial behind the speaker, with seven chimes around its rim.
-        this.oval(x,311,204,204,'#070f214a','#ebc77aa1',1.6);
-        this.oval(x,311,196,196,null,'#ebc77a75');
-        for(let k=0;k<84;k++){
-            const a=k*tau/84-pi/2,dx=Math.cos(a),dy=Math.sin(a);
-            if(k%12===0){
-                this.light(x+204*dx,311+204*dy,20,col+'a2');
-                this.diamond(x+204*dx,311+204*dy,7,gold);
-            }else this.poly([x+188*dx,311+188*dy,x+194*dx,311+194*dy],null,'#edd1897a',1,false);
+        const [key,cell,cols,rows]=chapterArt[ending?19:q.index];
+        const panel=this.img[key];
+        if(panel){
+            // Edge-to-edge paintings. Keep the gutter outside the stage, including wide screens.
+            const w=panel.width/cols,h=panel.height/rows;
+            const dstW=v.x+v.w-535,dstH=605-v.y,zoom=Math.max(dstW/(w-18),dstH/(h-18));
+            const sw=dstW/zoom,sh=dstH/zoom;
+            c.drawImage(panel,(cell%cols+.5)*w-sw/2,(Math.floor(cell/cols)+.5)*h-sh/2,sw,sh,535,v.y,dstW,dstH);
+            this.rect(534,v.y,304,dstH,this.grad(534,0,304,0,'#071328ff','#071328f6','#07132894','#07132800'));
+            this.rect(534,v.y,dstW,162-v.y,this.grad(0,v.y,0,162-v.y,'#060d1bb6','#070f2100'));
         }
-        this.motes(54,col,t);
-        c.save();c.translate(x,554);c.scale(420/resident[5],420/resident[5]);
-        this.resident(q.actor,0,0,true);c.restore();
-        this.rect(v.x,498,v.w,v.y+v.h-498,this.grad(0,498,0,175,'#060e1b00','#060e1bed','#060e1b'));
+        this.motes(38,col,t);
+        this.rect(v.x,446,v.w,v.y+v.h-446,this.grad(0,446,0,158,'#060e1b00','#060e1be7','#060e1b'));
         this.bell(90,62,1.06);
-        this.txt('第七声归钟',130,61,26,gold,'left',820,true);
+        this.txt(saga,130,61,26,gold,'left',820,true);
         this.txt('主线故事    /    '+chapterNumber(q)+'  ·  '+chapters.length,307,63,16,gray,'left',660);
         this.button('closeStory',1067,33,145,47,'返回   Esc',false,18);
         this.txt(['第一幕','第二幕','第三幕','终章'][q.act]+'   ·   '+acts[q.act]+'      '+levelSpan(q),72,136,19,col,'left',730);
@@ -429,32 +427,33 @@ export class Paint {
         this.diamond(77,262,6,gold);
         this.txt(resident[0],96,261,22,gold,'left',820,true);
         this.rect(162,262,474,1,this.grad(162,262,474,0,'#dcac69b5','#f2cd8e00'));
-        let line='',y=306;
-        for(const ch of q.intro){
+        let line='',y=293;
+        for(const ch of ending?homecoming:q.intro){
             if(line.length>=26&&!'。？！、，”…'.includes(ch)){
-                this.txt(line,72,y,22,ivory,'left',590,true);line='';y+=36;
+                this.txt(line,72,y,22,ivory,'left',590,true);line='';y+=32;
             }
             line+=ch;
         }
         this.txt(line,72,y,22,ivory,'left',590,true);
+        this.txt('我    “'+(ending?homeReply:q.reply)+'”',72,394,19,'#ffdb98','left',680,true);
         this.rect(72,421,3,84,col);
-        this.txt(recap?'故事回顾':(q.id>=22?'秘境':'任务')+'   ·   '+dungeonName(q.id),93,438,20,col,'left',760,true);
+        this.txt(recap?'故事回顾':(mentor?'转职':q.front?'战场':q.id>=22?'秘境':'任务')+'   ·   '+(mentor?'导师试炼':q.place),93,438,20,col,'left',760,true);
         if(recap){
             this.txt(q.after,93,482,19,ivory,'left',600,true);
         }else{
-            this.txt(mission(q,s.platform),298,438,19,ivory,'left',640);
+            this.txt(mentor?'完成同系试炼，再点亮祭坛':mission(q,s.platform),298,438,19,ivory,'left',640);
             this.txt('主线'+rewardText(q),93,483,22,gold,'left',800);
-            this.txt(q.end===maxLevel?'完成后获得称号「归钟人」':'完成后至少达到 Lv. '+(q.end+1),329,483,17,gray);
+            this.txt(q.end===maxLevel?'完成后获得称号「'+honor+'」':'完成后至少达到 Lv. '+(q.end+1),329,483,17,gray);
         }
         const held=s.story[s.hero].held;
-        this.txt(recap?ending?'获得称号   ·   归钟人':'已解锁的章节可随时回顾':
+        this.txt(recap?ending?'获得称号   ·   '+honor:'已解锁的章节可随时回顾':
             q.end===maxLevel?'已达 60 级上限，终章经验仍计入累计经验。':
-            held?'已暂存 '+held+' 经验，完成本章后结算':'完成本章才能进入下一等级阶段，多余经验会自动暂存',72,544,16,gray);
+            q.front?q.front.tip:held?'已暂存 '+held+' 经验，完成本章后结算':'完成本章才能进入下一等级阶段，多余经验会自动暂存',72,544,16,gray);
         this.txt('章节',72,613,17,gold,'left',700);
         chapters.forEach((entry,k)=>{
             const px=144+32*k+(entry.act*14),on=k===g.storyPage,ready=k<=g.latestPage;
             const tint=ready?colors[entry.act]:'#6d7585';
-            if(k)this.rect(px-(k%6?32:46),613,k%6?32:46,1,ready?'#ba9c68':'#46516b');
+            if(k){const gap=chapters[k-1].act===entry.act?32:46;this.rect(px-gap,613,gap,1,ready?'#ba9c68':'#46516b')}
             const over=ready&&this.reg('page'+k,px-15,593,30,40);
             if(on||over)this.light(px,613,20,gold+'74');
             this.diamond(px,613,on?11:7,on||over?gold:tint);
@@ -464,7 +463,7 @@ export class Paint {
         this.txt('←  →   翻阅剧情',72,665,16,gray);
         this.txt(heroes[s.hero].name+'   Lv. '+stats(s).lv,764,665,16,gray,'right');
         if(!recap)this.button('mode',847,565,232,40,(s.platform?'跳台探险':'房间战斗')+'    X  切换',false,16);
-        this.button('storyStart',796,617,334,62,ending?'返回营地   Enter':recap?'回到最新章节   Enter':'前往'+dungeonName(q.id)+'   Enter',true,21);
+        this.button('storyStart',796,617,334,62,ending?'返回营地   Enter':recap?'回到最新章节   Enter':mentor?'选择转职方向   Enter':'前往'+q.place+'   Enter',true,21);
     }
     private gearIcon(j:number,p:number,x:number,y:number,w:number,q=0,alpha=1){
         const c=this.ctx,armor=q>=3&&p<6&&!!suits[j];
@@ -654,11 +653,11 @@ export class Paint {
         this.txt('使用  '+heroes[base].name+'    ·    '+stageCode(stage)+'   '+titles[stage],563,340,21,ivory,'left',750);
         this.txt(trialHint(id,s.platform),563,385,21,'#b7f5e1','left',700);
         this.line(554,423,651);
-        this.txt('接取后完成目标，回到导师处交付。',562,464,18,ivory);
-        this.txt('继承等级，获赠未强化的本职业魔法武器。',562,501,17,gray);
+        this.txt(g.mustPromote?'主线转职   ·   接取后再按 Enter 直接开始试炼。':'接取后完成目标，回到导师处交付。',562,464,18,ivory);
+        this.txt(g.mustPromote?'交付后继承等级，铜锤会为你打造 +3 稀有武器。':'继承等级，获赠未强化的本职业魔法武器。',562,501,17,gray);
         this.txt(lv<18?'击败副本首领并完成试炼，转职时获得专属魔法武器。':'已解锁的职业可在冒险公会自由切换。',562,533,17,gray);
         const label=state===3?'切换至'+heroes[id].name:base!==s.hero?'切换至'+heroes[base].name:lv<18?'基础职业达到 18 级后开放':
-            state===2?'交付任务并转职':state===1?can?'前往试炼入口':'需要先开放 '+stageCode(stage):'接取试炼';
+            state===2?'交付任务并转职':state===1?g.mustPromote?'开始转职试炼   Enter':can?'前往试炼入口':'需要先开放 '+stageCode(stage):'接取试炼';
         this.button('jobAction',557,571,654,66,label,lv>=18||state===3,22);
         this.txt('←  →   选择转职方向       Enter   确认       T   寻找导师',640,685,17,gray,'center');
     }
@@ -835,7 +834,7 @@ export class Paint {
                 this.poly([x + 83, y + 10, x + 87, y + 14, x + 94, y + 6], null, '#593119', 2.5, false);
             }
         }
-        const i = g.mainQuest?.id??s.stage;
+        const i = g.mainQuest?.front?s.stage:g.mainQuest?.id??s.stage;
         this.reg('journey', ox, 511, 437, 83);
         c.save();
         this.box(ox, 511, 437, 83, '#1b263e', null, 8);
@@ -856,7 +855,7 @@ export class Paint {
         this.txt(s.veteran?'金币 +35%':'切换难度',ox+71,664,14,ivory,'center');
         this.button('road',ox+156,611,281,73,'返回大世界',true,26);
         this.button('jobs',385,23,311,44,'转职导师    T',false,18);
-        this.button('story',393,594,283,43,g.mainQuest?'主线   '+g.mainQuest.title+'   Q':'归钟人   ·   剧情回顾   Q',false,17);
+        this.button('story',393,594,283,43,g.mainQuest?'主线   '+g.mainQuest.title+'   Q':honor+'   ·   剧情回顾   Q',false,17);
     }
     roundBtn(action: string, x: number, y: number, label: string) {
         const hot = this.reg(action, x - 25, y - 25, 50, 50);
@@ -962,7 +961,7 @@ export class Paint {
             this.rect(x+85,y+13,1,38,col+'66');
             this.txt(dungeonName(n),x+102,y+21,19,can||on?ivory:'#a0aebe','left',780,true);
             this.txt(hint,x+102,y+46,14,can?gray:'#8696ab');
-            const state=!can?'未开放':g.mainQuest?.id===n?'主线':won?'已通关':g.suggested===n?'推荐':n>=22?'秘境':'可进入';
+            const state=!can?'未开放':g.mainQuest?.id===n&&!g.mainQuest.front&&!g.mustPromote?'主线':won?'已通关':g.suggested===n?'推荐':n>=22?'秘境':'可进入';
             this.txt(state,x+318,y+32,15,!can?'#93a1b7':state==='主线'||state==='推荐'?gold:co,'right',710);
         });
         this.txt('副本进度    '+ladder.filter(n=>cleared(s,n)).length+' / 31',44,656,17,co,'left',700);
@@ -996,7 +995,7 @@ export class Paint {
             id===0?'职业首胜必得本职业武器':done?'已完成   ·   可再次挑战':'首次通关可获得额外经验';
         const products=(s.platform?pathSupplies:supplies)[ladder.indexOf(id)];
         const q=g.mainQuest;
-        this.txt(q&&q.id===id?'主线  ·  '+mission(q,s.platform)+'    '+rewardText(q):prompt,1001,454,15,q?.id===id?gold:co,'center');
+        this.txt(q&&q.id===id?g.mustPromote?'按 Q 完成转职，再挑战主线祭坛':q.front?'按 Q 前往主线战场  ·  '+q.place:'主线  ·  '+mission(q,s.platform)+'    '+rewardText(q):prompt,1001,454,15,q?.id===id?gold:co,'center');
         this.txt((s.platform?'素材    ':'含支路    ')+materials.map((name,k)=>products[k]?name.replace('淬火','')+'×'+products[k]:'').filter(Boolean).join('  '),1001,476,13,gray,'center');
         this.box(789,483,424,86,'#071122','#3d516c',8);
         this.txt(armor?'破甲   '+pen+' / '+armor:'敌人无护甲',805,508,17,loss?'#ffb078':'#97edcd','left',700);
@@ -1435,7 +1434,7 @@ export class Paint {
                 }
             }
         }
-        if (b.stage % 7 === 4)
+        if (!b.front&&b.stage % 7 === 4)
             this.fillScreen(this.grad(0, 0, 0, H, ...[['#23254b83', '#7053aa27'], ['#510c5c85', '#7e3ab315'], ['#6c1a3699', '#db492420']][b.region]));
         if(g.inspectCam!==null){
             this.roomBackdrop(b,g.inspectCam);
@@ -1448,7 +1447,12 @@ export class Paint {
             c.restore();
             return;
         }
-        if(b.chambers)this.roomBackdrop(b,b.cam);
+        if(b.siege){
+            const skyline=this.img.town,v=this.v;
+            c.drawImage(skyline,skyline.width*.54,0,skyline.width*.46,skyline.height,v.x,v.y,v.w,v.h);
+            this.fillScreen(this.grad(0,0,0,620,'#c427193d','#391b1c25','#16122096'));
+            this.motes(78,'#ff995c',t*1.85,0);
+        }else if(b.chambers)this.roomBackdrop(b,b.cam);
         else this.motes(57, colors[b.region], t, b.cam * .46);
         c.save();
         if(b.chambers){
@@ -1527,7 +1531,8 @@ export class Paint {
         };
         const order=b.chambers?b.foes.slice().sort((a,e)=>a.lane-e.lane):b.mobs;
         for (const m of order) {
-            if (m.x < b.cam+this.v.x/(b.chambers?roomZoom:1)-260 || m.x > b.cam+(this.v.x+this.v.w)/(b.chambers?roomZoom:1)+260 || (m.hp <= 0 && m.death <= 0))
+            const freed=b.binding&&m===b.captain&&m.hp===0;
+            if (m.x < b.cam+this.v.x/(b.chambers?roomZoom:1)-260 || m.x > b.cam+(this.v.x+this.v.w)/(b.chambers?roomZoom:1)+260 || (!freed && m.hp <= 0 && m.death <= 0))
                 continue;
             const x = m.x, y = m.y, h = m.height;
             if(!b.active(m))continue;
@@ -1550,7 +1555,8 @@ export class Paint {
             }
             c.save();
             c.translate(x, y);
-            if (m.hp <= 0) {
+            if (freed) this.light(0,-h*.5,h*.9,'#5dffd177');
+            else if (m.hp <= 0) {
                 c.globalAlpha = m.death / .48;
                 c.translate(0, (.48 - m.death) * -55);
                 c.rotate(.48 - m.death);
@@ -1561,7 +1567,7 @@ export class Paint {
 
             c.translate(Math.max(0, m.flash) * 74, 0);
             c.rotate(m.stun>0?.12*Math.sin(m.stun*16):0);
-            if (m.boss && m.hp < m.max * .48)
+            if (!freed && m.boss && m.hp < m.max * .48)
                 stamp(c,this.img,149,0,-h*.48,h*1.57,h*1.37,0,.61+.09*Math.sin(t*6))
             if (m.burn > 0)
                 stamp(c,this.img,127,0,-h*.45,h*.98,h*(1.18+.12*Math.sin(t*11)),0,.87);
@@ -1734,11 +1740,14 @@ export class Paint {
             this.txt('破甲 '+st.gear.pen+' / '+b.armor+(loss?'  减伤 '+loss+'%':''),x,y,15,loss?'#ffb477':'#9aebd6','left',670);
         }
         c.restore();
-        if (b.training&&!b.boss) {
+        if(b.siege){
+            this.txt('曦光东门    ·    第 '+b.wave+' / 3 波',654,35,23,ivory,'center',800,true);
+            this.txt('东门耐久  '+b.gateLife+'%     敌军  '+b.remaining,654,71,18,b.gateLife>30?gold:'#ff715a','center',740,true);
+        }else if (b.training&&!b.boss) {
             this.txt('自由训练',640,44,26,ivory,'center',800,true);
             this.line(510,73,260);
         }else if(b.chambers&&!b.boss){
-            this.txt(stageCode(b.dungeon)+'   '+dungeonName(b.dungeon),640,35,23,ivory,'center',800,true);
+            this.txt(stageCode(b.dungeon)+'   '+(b.front?.place??dungeonName(b.dungeon)),640,35,23,ivory,'center',800,true);
             const detail=b.chamber!.cleared?'走向出口或点击路标   ·   Enter '+(b.chamber!.side?'返回':searchDoor(g.mainQuest,b)!==undefined?'搜索物资库':'前进'):
                 b.roomName+'    ·    剩余 '+b.remaining+' 名敌人';
             this.txt(detail,640,68,17,gold,'center',700,true);
@@ -1771,10 +1780,10 @@ export class Paint {
             const m = b.boss;
             if(m.id<66&&m.wind>0)this.txt(moveOf(m.id)[0],664,110,19,'#ffc787','center',700);
             if(m.id>=66&&m.cd>0&&m.cd<=.58)this.txt(['散射弹幕',moveOf(m.id)[0],'跃击'][m.pattern%3],664,110,19,'#ffc787','center',700);
-            this.txt((b.epic?'史诗  ·  ':!b.training?'副本首领  ·  ':'')+enemyName(m.id), 662, 39, 25, ivory, 'center', 850, true);
+            this.txt((b.binding?'火锁  ·  ':b.front?'主线  ·  ':b.epic?'史诗  ·  ':!b.training?'副本首领  ·  ':'')+enemyName(m.id), 662, 39, 25, ivory, 'center', 850, true);
             this.box(407, 62, 510, 19, '#270d18', '#eeaf80');
             this.rect(412, 66, 500 * m.hp / m.max, 11, this.grad(0, 66, 0, 11, '#ff875b', '#b52c3f'));
-            if(!b.training)for(const frac of m.id>=66?[.3,.48,.72]:[.55]){
+            if(!b.training)for(const frac of b.binding?[1/3,2/3]:m.id>=66?[.3,.48,.72]:[.55]){
                 const x=412+500*frac;
                 this.rect(x-1,65,2,13,'#37161e');
                 this.diamond(x,62,4,m.hp>m.max*frac?gold:'#764750');
@@ -1818,6 +1827,8 @@ export class Paint {
             this.button('slomo',28,259,137,39,g.slowMotion?'正常速度 Z':'慢放   Z',false,15);
             this.button('home',179,259,128,39,'结束训练',false,16);
             this.txt('训练   /   全技能开放   ·   冷却 1.25 秒',640,b.boss?141:116,16,'#abf5e8','center',650);
+        }else if(b.siege){
+            this.txt('守住东门  ·  每波前 12 秒免受撞击',654,101,15,ivory,'center',700,true);
         }else if(b.chambers){
             this.floorPlan(b);
         }else if(!b.boss){
@@ -1919,19 +1930,19 @@ export class Paint {
                 const {chapter:q,bonus,missing}=report;
                 this.txt('主线  '+chapterNumber(q)+'   ·   '+q.title,640,80,30,gold,'center',850,true);
                 this.txt(bonus?q.after:'副本已通关，主线还需在同一场完成以下目标',640,127,19,ivory,'center',600,true);
-                this.txt(bonus?'主线经验  +'+bonus+(g.mainQuest?'':'     获得称号「归钟人」'):missing+'   ·   再次挑战',640,171,23,bonus?'#99ffcf':'#ffbf8c','center',820);
-            }else this.txt(win ? (b.epic?'史诗讨伐成功':b.vault?'秘境探明':stage === 21 ? '旧巢已平定' : '副本通关') : '挑战失败', 640, 162, 35, gold, 'center', 900, true);
-            this.txt((b.veteran?'强敌   ·   ':'')+(b.epic?enemyName(66+b.region):b.vault?stageCode(b.dungeon)+'   '+vaultNames[vaultIndex(stage)]:stageCode(stage) + '    ' + titles[stage]), 640, 243, 22, ivory, 'center', 700);
+                this.txt(bonus?'主线经验  +'+bonus+(g.mainQuest?'':'     获得称号「'+honor+'」'):missing+'   ·   再次挑战',640,171,23,bonus?'#99ffcf':'#ffbf8c','center',820);
+            }else this.txt(win ? (b.epic?'史诗讨伐成功':b.vault?'秘境探明':stage === 21 ? '旧巢已平定' : '副本通关') : b.siege&&!b.gateLife?'东门失守':'挑战失败', 640, 162, 35, gold, 'center', 900, true);
+            this.txt((b.veteran?'强敌   ·   ':'')+(b.front?stageCode(b.dungeon)+'   '+b.front.place:b.epic?enemyName(66+b.region):b.vault?stageCode(b.dungeon)+'   '+vaultNames[vaultIndex(stage)]:stageCode(stage) + '    ' + titles[stage]), 640, 243, 22, ivory, 'center', 700);
             if(win){
                 const sec=Math.floor(b.elapsed),clock=Math.floor(sec/60)+' 分 '+sec%60+' 秒';
-                const detail=b.chambers?'清理 '+b.chambers.cells.filter(a=>a.cleared).length+' 间   /   物资库 '+b.branchClears+' 间':
+                const detail=b.binding?'斩断三道火锁  ·  地脉之主归顺':b.siege?'成功抵御三波进攻':b.front?'击杀 '+enemyName(b.front.enemy):b.chambers?'清理 '+b.chambers.cells.filter(a=>a.cleared).length+' 间   /   物资库 '+b.branchClears+' 间':
                     b.vault?'取得遗物   '+relics[vaultReward(stage)][0]:'击败 '+enemyName(b.captain!.id);
                 this.rect(430,274,420,1,'#ad916466');
                 this.txt(detail,640,302,22,gold,'center',780);
                 this.txt('用时  '+clock+'       受伤  '+b.damageTaken,640,332,16,gray,'center');
             }
             else
-                this.txt(b.output<1?'破甲不足，敌方减伤 '+reduction(b.output)+'%'+(g.parent?'  ·  返回大世界后按 U 换装':'  ·  按 U 换装再战'):b.epic?'注意预警，提前走位或跳跃':b.chambers?roomHint(b.dungeon,encounters[b.dungeon][1]):encounters[b.dungeon][1], 640, 305, 21, gray, 'center');
+                this.txt(b.front?b.front.tip:b.output<1?'破甲不足，敌方减伤 '+reduction(b.output)+'%'+(g.parent?'  ·  返回大世界后按 U 换装':'  ·  按 U 换装再战'):b.epic?'注意预警，提前走位或跳跃':b.chambers?roomHint(b.dungeon,encounters[b.dungeon][1]):encounters[b.dungeon][1], 640, 305, 21, gray, 'center');
             if(!win&&!g.parent&&b.output<1){
                 const farm=g.farming;
                 this.button('farm',442,328,396,40,'刷装备   F     '+stageCode(farm)+'  '+dungeonName(farm),false,17);
@@ -1963,8 +1974,9 @@ export class Paint {
                 return;
             }
             this.button('home', 353, 516, 173, 60, '返回大世界');
-            this.button('play',545,516,155,60,'再战',!win||!!report?.missing);
-            if(report?.bonus)this.button('story',719,516,207,60,g.mainQuest?'下一章  Enter':'尾声  Enter',true,18);
+            if(!b.front||!win)this.button('play',545,516,155,60,'再战',!win||!!report?.missing);
+            if(g.returnToMentor)this.button('mentor',719,516,207,60,'找导师   Enter',true,18);
+            else if(report?.bonus)this.button('story',719,516,207,60,g.mainQuest?'下一章  Enter':'尾声  Enter',true,18);
             else this.button('next',719,516,207,60,'副本手册',win&&!report,19);
         }
     }

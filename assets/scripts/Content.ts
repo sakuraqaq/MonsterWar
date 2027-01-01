@@ -2,7 +2,7 @@ import {roomMap} from './Rooms';
 import {entryLevel,baseCD,rankLimit,skillBudget,ladder,parentGate} from './Dungeons';
 import {newGear,readGear,gearPower,migrateEnhancement,enhancement,materialDrop,maxLevel} from './Gear';
 export const W = 1280, H = 720;
-export const art = ['hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'town', 'roads', 'gates', 'residents','equipment','artifact','legend','armory','landmarks','grove','quarry','forge','hive','barricades',
+export const art = ['frontier25','frontier24','frontier23','frontier14','dawn2','dawn3','hall', 'wood', 'mine', 'abyss', 'canopy', 'cavern', 'inferno', 'spells','veil0','veil1','veil2','veil3','veil4','veil5','veil6','veil7','veil8', 'tiles', 'ui0', 'ui1', 'ui2', 'foe0', 'foe1', 'foe2', 'foe3', 'foe4', 'foe5', 'foe6', 'foe7', 'town', 'roads', 'gates', 'residents','equipment','artifact','legend','armory','landmarks','grove','quarry','forge','hive','barricades',
     'rookery','cistern','citadel','crypt','footings','flagstones','bluestone','ironstone','moonstone',
     'rangerTowers','mineTowers','ironTowers',
     'cast7Sun','lionIdle','lionRun','lionJump','lionCross','lionRise','lionCrush','lionQuake','lionRage','lionScythe','lionExecute','lionRupture',
@@ -102,6 +102,7 @@ export function fresh() {
     return {
         platform:false,gear:newGear(),clearedVaults:range(9).map(()=>false),completed:range(titles.length).map(()=>false),
         trials:range(12).map(()=>0),practiceWins:range(12).map(()=>range(titles.length).map(()=>false)),
+        storyEdition:'dawn',bellEnding:heroes.map(()=>false),
         story:heroes.map(()=>({held:0,ending:false})),
         roadX:1070,roadY:578,foundGates:range(titles.length).map(()=>false),
         waypoints:range(9).map(()=>false),
@@ -418,10 +419,13 @@ export function migrate(data:Partial<Save>&{stars?:number[]}):Save {
     // Only the oldest saves lack explicit clear flags. Drop the retired rating on load.
     const {stars,...current}=data;
     const s={...fresh(),...current};
+    s.bellEnding=heroes.map((_,j)=>data.bellEnding?.[j]===true||
+        (data.storyEdition!=='dawn'&&data.story?.[j]?.ending===true&&progress(s,j).lv===maxLevel));
+    s.storyEdition='dawn';
     s.story=heroes.map((_,j)=>{
         const record=data.story?.[j],held=record?.held??0;
         return {held:Number.isSafeInteger(held)&&held>0?held:0,
-            ending:record?.ending===true&&progress(s,j).lv===maxLevel};
+            ending:data.storyEdition==='dawn'&&record?.ending===true&&progress(s,j).lv===maxLevel};
     });
     s.bars=heroes.map((_,j)=>readBar(data.bars?.[j],j));
     s.gear=readGear(data.gear);

@@ -60,3 +60,12 @@ export const encounters:[string,string][]=[
 ];
 // Sustained damage matters once armor greatly exceeds the equipped penetration.
 export const recovery=(pen:number,armor:number)=>Math.min(6,Math.max(0,Math.floor((armor-pen-4)/3)));
+
+// Campaign-only encounters. Their level slots remain the same as the original
+// campaign, but the Q entrance has a separate arena, opponent and objective.
+export const fronts:Partial<Record<number,{map:number;enemy:number;place:string;tip:string}>>={
+    14:{map:20,enemy:46,place:'曦光东门',tip:'连续击退三波敌军，城门耐久耗尽前清场'},
+    18:{map:6,enemy:66,place:'蛛母巢穴',tip:'从蛛网间隙穿过，躲开追击'},
+    19:{map:13,enemy:67,place:'地脉囚牢',tip:'攻击颈锁，跳过合拢的晶刺'},
+    21:{map:20,enemy:68,place:'熔冠王庭',tip:'躲开连续火柱，利用地脉护盾反击'}
+};

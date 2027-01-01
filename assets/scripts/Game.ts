@@ -7,7 +7,7 @@ import { canVisit,requirement,dungeonId,supplies,pathSupplies,progress,stageCode
 import {World,Place,gates,shops,places,homeX,baseJobs,jobOrder,trials,trialHint,passedTrial,roots,branches,
     restoreJobs,transfer,activeTrial,unlockedJob} from './World';
 import {roomView} from './Rooms';
-import {chapters,currentChapter,searchDoor,settleExperience,StoryReport} from './Story';
+import {chapters,currentChapter,needsTrial,forgeGift,searchDoor,settleExperience,StoryReport} from './Story';
 import { fitWindow } from './Viewport';
 export type Screen = 'story' | 'gear' | 'epics' | 'road' | 'jobs' | 'forge' | 'home' | 'journey' | 'fight' | 'pause' | 'result' | 'help' | 'book' | 'relic';
 export const slot = 'monster-war.pc.v2';
@@ -182,6 +182,24 @@ export class Game {
     storyPage=0;
     private storyBack:Screen='road';
     get mainQuest(){return currentChapter(this.save)}
+    get mustPromote(){return needsTrial(this.save,this.mainQuest)}
+    get returnToMentor(){
+        return this.mustPromote&&this.battle?.finished===1&&!this.storyReport&&!this.parent&&
+            branches(this.save.hero).some(i=>this.save.trials[i]===2&&trials[i][0]===this.battle?.dungeon);
+    }
+    private trialForStory(){
+        const s=this.save,ids=branches(s.hero);
+        this.job=ids.find(i=>s.trials[i]===2)??activeTrial(s)??(ids.includes(this.job)?this.job:ids[0]);
+        this.battle=this.parent=null;
+        this.go('jobs');
+    }
+    private frontBattle(){
+        const s=this.save,q=this.mainQuest;
+        if(!q?.front)return;
+        this.parent=null;this.gain=this.questNote='';
+        this.battle=new Battle(s,q.id,this.sfx,0,false,false,!s.platform,true);
+        this.go('fight');this.acc=0;this.sfx('roar');
+    }
     get latestPage(){return this.mainQuest?.index??chapters.length-1}
     private readStory(){
         if(this.parent||!['road','home','journey','result'].includes(this.screen))return;
@@ -200,6 +218,8 @@ export class Game {
             if(this.storyPage!==this.latestPage){this.storyPage=this.latestPage;return}
             const q=this.mainQuest;
             if(!q)return this.act('camp');
+            if(this.mustPromote)return this.trialForStory();
+            if(q.front)return this.frontBattle();
             this.selectDungeon(q.id);
             this.act('depart');
         }
@@ -249,8 +269,17 @@ export class Game {
             s.trials[id]=1;this.persist();this.sfx('checkpoint');
             this.toast('已接取  ·  '+trials[id][1]);return;
         }
-        if(s.trials[id]===1)return this.navigate(trials[id][0],true);
+        if(s.trials[id]===1){
+            if(!this.mustPromote)return this.navigate(trials[id][0],true);
+            this.selectDungeon(trials[id][0]);return this.act('depart');
+        }
+        const onPath=this.mustPromote;
         if(transfer(s,id)){
+            if(onPath){
+                const gift=forgeGift(s,6);
+                this.persist();this.road();this.readStory();this.sfx('up');
+                this.toast(heroes[id].name+'   ·   '+gift);return;
+            }
             this.persist();this.road();this.sfx('up');this.toast('转职成功  ·  获得专属魔法武器    按 H 学习');
         }
     }
@@ -332,7 +361,7 @@ export class Game {
         for(const id of b.drops)b.salvaged+=receive(s.gear,id);
         b.coins+=b.salvaged;
         this.lastLevel = stats(s).lv;
-        if(b.finished===1&&!b.vault&&!b.epic){
+        if(b.finished===1&&!b.vault&&!b.epic&&!b.front){
             if(!s.practiceWins[s.hero][i]){
                 s.practiceWins[s.hero][i]=true;
                 this.questNote='职业首胜  ·  获得额外经验';
@@ -351,7 +380,10 @@ export class Game {
         const learned=skillLevels.findIndex((t,i)=>i<heroes[s.hero].skills.length&&t[0]>this.lastLevel&&t[0]<=level);
         if(learned>=0&&!this.questNote.includes('试炼'))this.questNote='可学习  ·  '+heroes[s.hero].skills[learned][0]+'    返回大世界按 H';
         if(this.lastLevel<18&&stats(s).lv>=18&&baseJobs.includes(s.hero))this.questNote='已达 18 级  ·  按 T 寻找转职导师';
-        if(b.epic){
+        if(b.front){
+            if(b.finished===1&&b.binding)this.gain='地脉盟约  ·  对决熔冠君王时获得岩晶护盾';
+            if(b.finished===1&&b.siege)this.gain='东门守住了   ·   城门剩余耐久 '+b.gateLife+'%';
+        } else if(b.epic){
             if(b.finished===1){
                 s.gear.wins[b.region]++;
                 this.gain='史诗讨伐成功   ·   累计击败 '+s.gear.wins[b.region]+' 次';
@@ -371,6 +403,8 @@ export class Game {
             }
             grantRoute(s,i);
         }
+        if(this.mustPromote&&b.dungeon===10)this.questNote='按 Q 找导师完成转职，再挑战主线祭坛';
+        if(this.storyReport?.gift)this.gain='锻造赠礼   ·   '+this.storyReport.gift;
         this.go('result');
         this.persist();
         this.sfx(b.finished > 0 ? 'win' : 'lose');
@@ -381,6 +415,7 @@ export class Game {
             return;
         this.sfx('tap');
         if(a==='story')return this.readStory();
+        if(a==='mentor'&&this.mustPromote&&this.screen==='result')return this.trialForStory();
         if(this.screen==='story'&&(a==='closeStory'||a==='storyStart'||a.startsWith('page')))
             return this.storyAction(a);
         if(a==='mode'&&(this.screen==='journey'||this.screen==='story')){
@@ -441,7 +476,7 @@ export class Game {
             if(!s.platform&&gate!==undefined&&hasVault(gate))this.enterVault(gate,false);
             return;
         }
-        if(a==='guide')return this.navigate(this.objective);
+        if(a==='guide')return this.mainQuest?.front&&activeTrial(s)===undefined?this.readStory():this.navigate(this.objective);
         if(a==='interact'){
             const p=this.world.near;
             if(p)this.visit(p);else this.navigate(this.objective);
@@ -564,6 +599,10 @@ export class Game {
                     this.persist();
                     break;
                 case 'play':
+                    if(this.battle?.front){
+                        if(this.mainQuest?.id===this.battle.stage)return this.frontBattle();
+                        return this.readStory();
+                    }
                     if(this.battle?.epic)return this.epicRun(this.battle.region);
                     this.play(!!this.battle?.vault);
                     break;
@@ -778,7 +817,8 @@ export class Game {
         else if (code === 'Enter' && this.screen === 'pause')
             this.act('resume');
         else if (code === 'Enter' && this.screen === 'result'){
-            if(this.storyReport&&!this.parent)this.act(this.storyReport.bonus?'story':'play');
+            if(this.returnToMentor)this.act('mentor');
+            else if(this.storyReport&&!this.parent)this.act(this.storyReport.bonus?'story':'play');
             else this.act(this.battle!.epic?'play':this.battle!.finished === 1 ? 'next' : 'play');
         }
     }
